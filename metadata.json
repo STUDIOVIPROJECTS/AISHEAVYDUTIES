@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix AIS Heavy Duty POS",
+  "description": "High-density ERP-style Point of Sale application for wholesale and retail heavy-duty spare parts in Ghana (GHS), with batch tracking, unit conversion, split Cash/MoMo checkout, 80mm thermal receipts, and back-office inventory management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
