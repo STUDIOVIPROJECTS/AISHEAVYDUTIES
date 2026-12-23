@@ -870,6 +870,7 @@ function PosApp() {
           return {
             ...item,
             unitPrice: nextPrice,
+            originalUnitPrice: nextPrice,
             lineTotal: round2(nextPrice * item.qty),
           };
         })
@@ -898,8 +899,7 @@ function PosApp() {
               ? {
                   ...item,
                   qty: item.qty + 1,
-                  unitPrice,
-                  lineTotal: round2((item.qty + 1) * unitPrice),
+                  lineTotal: round2((item.qty + 1) * item.unitPrice),
                 }
               : item
           );
@@ -918,6 +918,7 @@ function PosApp() {
             packSize: part.packSize,
             qty: 1,
             unitPrice,
+            originalUnitPrice: unitPrice,
             lineTotal: unitPrice,
             availableStockPieces: part.stockPieces,
             lowStockThreshold: part.lowStockThreshold,
@@ -944,7 +945,7 @@ function PosApp() {
         if (idx >= 0) {
           return prev.map((item, i) =>
             i === idx
-              ? { ...item, qty: item.qty + 1, lineTotal: round2((item.qty + 1) * rate) }
+              ? { ...item, qty: item.qty + 1, lineTotal: round2((item.qty + 1) * item.unitPrice) }
               : item
           );
         }
@@ -962,6 +963,7 @@ function PosApp() {
             packSize: 1,
             qty: 1,
             unitPrice: rate,
+            originalUnitPrice: rate,
             lineTotal: rate,
             availableStockPieces: 999,
             lowStockThreshold: 0,
@@ -989,6 +991,25 @@ function PosApp() {
     );
   }, []);
 
+  const handleUpdateUnitPrice = useCallback((index: number, unitPrice: number) => {
+    const safePrice = round2(Math.max(0, Math.min(50000000, Number.isFinite(unitPrice) ? unitPrice : 0)));
+    setCart((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== index) return item;
+        const part = products.find((p) => p.id === item.productId);
+        const baseline =
+          item.originalUnitPrice ??
+          (part ? getUnitPrice(part, selectedCustomer.tier, item.unitMode) : item.unitPrice);
+        return {
+          ...item,
+          unitPrice: safePrice,
+          originalUnitPrice: baseline,
+          lineTotal: round2(safePrice * item.qty),
+        };
+      })
+    );
+  }, [products, selectedCustomer.tier]);
+
   const handleToggleUnit = useCallback(
     (index: number) => {
       setCart((prev) =>
@@ -1005,6 +1026,7 @@ function PosApp() {
             ...item,
             unitMode: nextMode,
             unitPrice: nextPrice,
+            originalUnitPrice: nextPrice,
             lineTotal: round2(nextPrice * item.qty),
           };
         })
@@ -1135,19 +1157,28 @@ function PosApp() {
         openedAt: new Date().toISOString(),
         closedAt: '',
       };
-      const saleItems: SaleItem[] = cart.map((item) => ({
-        productId: item.productId,
-        sku: item.sku,
-        name: item.name,
-        batchNumber: item.batchNumber,
-        unitMode: item.unitMode,
-        unitName: item.unitMode === 'pack' ? item.packUnitLabel : item.unitLabel,
-        packSize: item.packSize,
-        qty: item.qty,
-        piecesDeducted: getEffectivePieces(item),
-        unitPrice: item.unitPrice,
-        lineTotal: item.lineTotal,
-      }));
+      const saleItems: SaleItem[] = cart.map((item) => {
+        const part = products.find((p) => p.id === item.productId);
+        const baseline =
+          item.originalUnitPrice ??
+          (part ? getUnitPrice(part, selectedCustomer.tier, item.unitMode) : undefined);
+        const priceChanged =
+          typeof baseline === 'number' && Math.abs(item.unitPrice - baseline) >= 0.005;
+        return {
+          productId: item.productId,
+          sku: item.sku,
+          name: item.name,
+          batchNumber: item.batchNumber,
+          unitMode: item.unitMode,
+          unitName: item.unitMode === 'pack' ? item.packUnitLabel : item.unitLabel,
+          packSize: item.packSize,
+          qty: item.qty,
+          piecesDeducted: getEffectivePieces(item),
+          unitPrice: item.unitPrice,
+          ...(priceChanged ? { originalUnitPrice: baseline } : {}),
+          lineTotal: item.lineTotal,
+        };
+      });
 
       const newSale: Sale = {
         id: generateSafeId('sale'),
@@ -1239,10 +1270,23 @@ function PosApp() {
       } else {
         notify(`Sale completed locally · ${newSale.invoiceNumber}`, 'success');
       }
+      const overriddenItems = saleItems.filter(
+        (it) =>
+          typeof it.originalUnitPrice === 'number' &&
+          Math.abs(it.unitPrice - it.originalUnitPrice) >= 0.005
+      );
       logAudit(
         'POS',
-        'Sale Completed',
-        `Invoice ${newSale.invoiceNumber} settled via ${newSale.paymentMethod.toUpperCase()} (${formatGHS(newSale.total)}).`
+        overriddenItems.length > 0 ? 'Sale Completed (Price Changed)' : 'Sale Completed',
+        overriddenItems.length > 0
+          ? `Invoice ${newSale.invoiceNumber} (${formatGHS(newSale.total)}) with price changes: ${overriddenItems
+              .map(
+                (it) =>
+                  `${it.sku} ${formatGHS(it.originalUnitPrice!, false)}->${formatGHS(it.unitPrice, false)}`
+              )
+              .join(', ')}.`
+          : `Invoice ${newSale.invoiceNumber} settled via ${newSale.paymentMethod.toUpperCase()} (${formatGHS(newSale.total)}).`,
+        overriddenItems.length > 0 ? 'warning' : 'info'
       );
     } finally {
       setIsSubmittingSale(false);
@@ -1489,6 +1533,7 @@ function PosApp() {
         packSize: it.packSize,
         qty: it.qty,
         unitPrice: it.unitPrice,
+        originalUnitPrice: part ? getUnitPrice(part, quote.customerTier, it.unitMode) : it.unitPrice,
         lineTotal: it.lineTotal,
         availableStockPieces: part?.stockPieces ?? 0,
         lowStockThreshold: part?.lowStockThreshold ?? 5,
@@ -2079,6 +2124,7 @@ function PosApp() {
               onSelectCustomer={handleSelectCustomer}
               onAddProduct={handleAddProduct}
               onUpdateQty={handleUpdateQty}
+              onUpdateUnitPrice={handleUpdateUnitPrice}
               onToggleUnit={handleToggleUnit}
               onSelectBatch={handleSelectBatch}
               onRemoveItem={handleRemoveItem}
@@ -2151,6 +2197,7 @@ function PosApp() {
               onApproveEntry={(id) => void handleApproveExpense(id)}
               onDeleteEntry={(id) => void handleDeleteExpense(id)}
               onNavigate={setActiveView}
+              onViewReceipt={setReprintSale}
               onCloseShift={(id, cash) => void handleCloseShift(id, cash)}
               onOpenNewShift={(flt) => void handleOpenNewShift(flt)}
             />

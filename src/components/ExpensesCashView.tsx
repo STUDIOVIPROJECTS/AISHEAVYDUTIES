@@ -5,14 +5,18 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Download,
   Lock,
   Plus,
+  Printer,
   Receipt,
   Scale,
   Search,
   SlidersHorizontal,
+  Tag,
   Trash2,
   Users,
   Wallet,
@@ -41,11 +45,22 @@ interface ExpensesCashViewProps {
   onApproveEntry: (id: string) => void;
   onDeleteEntry: (id: string) => void;
   onNavigate: (view: AppView) => void;
+  onViewReceipt?: (sale: Sale) => void;
   onCloseShift: (shiftId: string, countedCash: number) => void;
   onOpenNewShift: (openingFloat: number) => void;
 }
 
 type SubTab = 'all' | 'customer-work' | 'drawer-report' | 'reconciliation';
+
+interface PriceChangeSummary {
+  name: string;
+  sku: string;
+  qty: number;
+  unitName: string;
+  originalPrice: number;
+  billedPrice: number;
+  diffTotal: number;
+}
 
 interface UnifiedTxRow {
   id: string;
@@ -62,6 +77,9 @@ interface UnifiedTxRow {
   purpose: string;
   phone: string;
   branch: string;
+  priceChanges?: PriceChangeSummary[];
+  priceDiffTotal?: number;
+  rawSale?: Sale;
   rawExpense?: ExpenseEntry;
 }
 
@@ -113,10 +131,13 @@ export function ExpensesCashView({
   onApproveEntry,
   onDeleteEntry,
   onNavigate,
+  onViewReceipt,
   onCloseShift,
   onOpenNewShift,
 }: ExpensesCashViewProps) {
   const [subTab, setSubTab] = useState<SubTab>('all');
+  const [fullLedgerOpen, setFullLedgerOpen] = useState(false);
+  const [ledgerSearch, setLedgerSearch] = useState('');
   const [showFilters, setShowFilters] = useState(true);
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -172,6 +193,22 @@ export function ExpensesCashView({
               ? 'Split Tender'
               : 'Cash Tender';
       const itemSummary = s.items.map((it) => `${it.qty}× ${it.name}`).join(', ');
+      const priceChanges: PriceChangeSummary[] = s.items
+        .filter(
+          (it) =>
+            typeof it.originalUnitPrice === 'number' &&
+            Math.abs(it.unitPrice - it.originalUnitPrice) >= 0.005
+        )
+        .map((it) => ({
+          name: it.name,
+          sku: it.sku,
+          qty: it.qty,
+          unitName: it.unitName,
+          originalPrice: it.originalUnitPrice!,
+          billedPrice: it.unitPrice,
+          diffTotal: (it.unitPrice - it.originalUnitPrice!) * it.qty,
+        }));
+      const priceDiffTotal = priceChanges.reduce((sum, p) => sum + p.diffTotal, 0);
       return {
         id: s.id,
         kind: 'sale',
@@ -187,6 +224,9 @@ export function ExpensesCashView({
         purpose: itemSummary || `Spare parts invoice ${s.invoiceNumber}`,
         phone: customerPhoneMap.get(s.customerId) || '—',
         branch: branchName.toUpperCase(),
+        priceChanges,
+        priceDiffTotal,
+        rawSale: s,
       };
     });
 
@@ -226,7 +266,10 @@ export function ExpensesCashView({
     const q = search.trim().toLowerCase();
     return allRows.filter((row) => {
       if (q) {
-        const hay = `${row.customerName} ${row.phone} ${row.purpose} ${row.receiptNo} ${row.refLabel}`.toLowerCase();
+        const overrideText = row.priceChanges?.length
+          ? `price changed price adjusted override ${row.priceChanges.map((p) => p.name).join(' ')}`
+          : '';
+        const hay = `${row.customerName} ${row.phone} ${row.purpose} ${row.receiptNo} ${row.refLabel} ${overrideText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (appliedFilters.dateFrom && row.dateIso.slice(0, 10) < appliedFilters.dateFrom) {
@@ -350,6 +393,43 @@ export function ExpensesCashView({
     }
     return Array.from(map.values()).sort((a, b) => b.billed - a.billed);
   }, [sales, customerPhoneMap, todayKey]);
+
+  const fullLedgerSales = useMemo(() => {
+    const sorted = [...sales].sort(
+      (a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime()
+    );
+    const q = ledgerSearch.trim().toLowerCase();
+    if (!q) return sorted;
+    return sorted.filter((s) => {
+      const itemsText = s.items.map((it) => `${it.name} ${it.sku} ${it.batchNumber}`).join(' ');
+      const phone = customerPhoneMap.get(s.customerId) || '';
+      const hasOverride = s.items.some(
+        (it) =>
+          typeof it.originalUnitPrice === 'number' &&
+          Math.abs(it.unitPrice - it.originalUnitPrice) >= 0.005
+      );
+      const hay = `${s.invoiceNumber} ${s.customerName} ${s.cashierName} ${s.paymentMethod} ${s.momoProvider} ${s.momoRef} ${s.customerTier} ${phone} ${itemsText} ${hasOverride ? 'price changed adjusted override' : ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [sales, ledgerSearch, customerPhoneMap]);
+
+  const fullLedgerTotals = useMemo(() => {
+    const completed = fullLedgerSales.filter((s) => s.status === 'completed');
+    const billed = completed.reduce((sum, s) => sum + s.total, 0);
+    const paid = completed.reduce(
+      (sum, s) => sum + Math.max(0, s.cashPaid - s.changeDue) + s.momoPaid + s.bankPaid,
+      0
+    );
+    const balanceDue = Math.max(0, billed - paid);
+    const priceChangedCount = completed.filter((s) =>
+      s.items.some(
+        (it) =>
+          typeof it.originalUnitPrice === 'number' &&
+          Math.abs(it.unitPrice - it.originalUnitPrice) >= 0.005
+      )
+    ).length;
+    return { count: fullLedgerSales.length, billed, paid, balanceDue, priceChangedCount };
+  }, [fullLedgerSales]);
 
   const pendingEntries = useMemo(
     () => entries.filter((e) => e.status === 'pending'),
@@ -673,11 +753,18 @@ export function ExpensesCashView({
 
           <button
             type="button"
-            onClick={() => onNavigate('admin')}
+            onClick={() => setFullLedgerOpen((open) => !open)}
+            aria-expanded={fullLedgerOpen}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <span>Open Full Customer Ledger</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span>
+              {fullLedgerOpen ? 'Hide Full Customer Ledger' : 'Open Full Customer Ledger'}
+            </span>
+            {fullLedgerOpen ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ArrowRight className="w-3.5 h-3.5" />
+            )}
           </button>
         </div>
 
@@ -715,6 +802,231 @@ export function ExpensesCashView({
             </div>
           </div>
         </div>
+
+        {/* Expanded Full Customer Sales Ledger */}
+        {fullLedgerOpen && (
+          <div className="pt-3 border-t border-red-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Full Customer Sales Ledger — All Recorded Sales ({fullLedgerTotals.count})
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                  Total Billed: <strong className="text-slate-800">{fmtCedi(fullLedgerTotals.billed)}</strong>
+                  {' · '}Paid: <strong className="text-emerald-700">{fmtCedi(fullLedgerTotals.paid)}</strong>
+                  {' · '}Balance Due: <strong className="text-red-700">{fmtCedi(fullLedgerTotals.balanceDue)}</strong>
+                  {fullLedgerTotals.priceChangedCount > 0 && (
+                    <>
+                      {' · '}
+                      <strong className="text-amber-700">
+                        {fullLedgerTotals.priceChangedCount} sale(s) with price changes
+                      </strong>
+                    </>
+                  )}
+                </p>
+              </div>
+              <div className="relative w-full sm:w-72">
+                <input
+                  type="text"
+                  value={ledgerSearch}
+                  onChange={(e) => setLedgerSearch(e.target.value)}
+                  placeholder="Filter customer, invoice #, SKU, cashier..."
+                  className="w-full pl-3 pr-8 py-1.5 bg-white border border-gray-300 rounded-lg text-xs text-slate-900"
+                />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+
+            {fullLedgerSales.length === 0 ? (
+              <div className="bg-gray-50 border border-gray-200 rounded-lg p-6 text-center text-xs text-slate-500">
+                No recorded customer sales match your filter.
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-0.5">
+                {fullLedgerSales.map((s) => {
+                  const netCashPaid = Math.max(0, s.cashPaid - s.changeDue);
+                  const totalPaid =
+                    s.amountPaid !== undefined
+                      ? s.amountPaid
+                      : netCashPaid + s.momoPaid + s.bankPaid;
+                  const balanceDue =
+                    s.balanceDue !== undefined
+                      ? s.balanceDue
+                      : Math.max(0, s.total - totalPaid);
+                  const phone = customerPhoneMap.get(s.customerId) || '—';
+                  const overrideItems = s.items.filter(
+                    (it) =>
+                      typeof it.originalUnitPrice === 'number' &&
+                      Math.abs(it.unitPrice - it.originalUnitPrice) >= 0.005
+                  );
+                  return (
+                    <div
+                      key={s.id}
+                      className="bg-white border border-gray-200 rounded-xl overflow-hidden text-xs"
+                    >
+                      <div className="px-3.5 py-2.5 bg-gray-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <span className="font-mono font-bold text-slate-900">
+                            {s.invoiceNumber}
+                          </span>
+                          <span className="font-semibold text-slate-800">
+                            {s.customerName}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-500">
+                            {phone}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-gray-200 text-[10px] font-semibold uppercase text-slate-600">
+                            {s.customerTier}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                              s.status === 'completed'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                : 'bg-red-50 border-red-200 text-red-700'
+                            }`}
+                          >
+                            {s.status === 'completed' ? 'Completed' : 'Voided'}
+                          </span>
+                          {overrideItems.length > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-300 bg-amber-50 text-amber-800 text-[10px] font-bold uppercase">
+                              <Tag className="w-3 h-3" />
+                              Price Changed ({overrideItems.length})
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                            {fmtCompactDateTime(s.recordedAt)} · Cashier: {s.cashierName}
+                          </span>
+                          {onViewReceipt && (
+                            <button
+                              type="button"
+                              onClick={() => onViewReceipt(s)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 text-slate-700 text-[10px] font-semibold cursor-pointer"
+                            >
+                              <Printer className="w-3 h-3" />
+                              Receipt
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Itemized Sales Breakdown */}
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[620px] text-left border-collapse text-[11px]">
+                          <thead className="bg-white border-b border-gray-100 text-[10px] font-semibold text-slate-500 uppercase">
+                            <tr>
+                              <th className="py-1.5 pl-3.5 pr-2">SKU</th>
+                              <th className="py-1.5 px-2">Item Description</th>
+                              <th className="py-1.5 px-2">Batch</th>
+                              <th className="py-1.5 px-2 text-center">Qty</th>
+                              <th className="py-1.5 px-2 text-right">Std Price</th>
+                              <th className="py-1.5 px-2 text-right">Billed Unit Price</th>
+                              <th className="py-1.5 pl-2 pr-3.5 text-right">Line Total</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {s.items.map((it, idx) => {
+                              const changed =
+                                typeof it.originalUnitPrice === 'number' &&
+                                Math.abs(it.unitPrice - it.originalUnitPrice) >= 0.005;
+                              const diff = changed
+                                ? (it.unitPrice - it.originalUnitPrice!) * it.qty
+                                : 0;
+                              return (
+                                <tr key={`${s.id}-${it.productId}-${idx}`}>
+                                  <td className="py-1.5 pl-3.5 pr-2 font-mono text-slate-500 whitespace-nowrap">
+                                    {it.sku}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-slate-900 font-medium">
+                                    {it.name}
+                                  </td>
+                                  <td className="py-1.5 px-2 font-mono text-slate-500 whitespace-nowrap">
+                                    {it.batchNumber}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-center font-mono tabular-nums whitespace-nowrap">
+                                    {it.qty} {it.unitName}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                                    {changed ? fmtCedi(it.originalUnitPrice!) : '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                    <span
+                                      className={
+                                        changed
+                                          ? diff < 0
+                                            ? 'font-bold text-amber-700'
+                                            : 'font-bold text-emerald-700'
+                                          : 'text-slate-800'
+                                      }
+                                    >
+                                      {fmtCedi(it.unitPrice)}
+                                    </span>
+                                    {changed && (
+                                      <span
+                                        className={`ml-1.5 text-[10px] font-semibold ${
+                                          diff < 0 ? 'text-amber-700' : 'text-emerald-700'
+                                        }`}
+                                      >
+                                        ({diff < 0 ? '-' : '+'}
+                                        {fmtCedi(Math.abs(diff))})
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-1.5 pl-2 pr-3.5 text-right font-mono font-semibold tabular-nums text-slate-900 whitespace-nowrap">
+                                    {fmtCedi(it.lineTotal)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Financial & Tender Summary Footer */}
+                      <div className="px-3.5 py-2 bg-gray-50/70 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
+                          <span>
+                            Method: <strong className="text-slate-800 uppercase">{s.paymentMethod}</strong>
+                          </span>
+                          {netCashPaid > 0 && <span>Cash: {fmtCedi(netCashPaid)}</span>}
+                          {s.momoPaid > 0 && (
+                            <span>
+                              {s.momoProvider || 'MoMo'}: {fmtCedi(s.momoPaid)}
+                              {s.momoRef ? ` (Ref: ${s.momoRef})` : ''}
+                            </span>
+                          )}
+                          {s.bankPaid > 0 && <span>Bank: {fmtCedi(s.bankPaid)}</span>}
+                          {s.changeDue > 0 && <span>Change: {fmtCedi(s.changeDue)}</span>}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="text-slate-500">Sub: {fmtCedi(s.subtotal)}</span>
+                          {s.discountAmount > 0 && (
+                            <span className="text-amber-700">Disc: -{fmtCedi(s.discountAmount)}</span>
+                          )}
+                          <span className="text-slate-500">
+                            Tax ({s.taxMode}): {fmtCedi(s.totalTax)}
+                          </span>
+                          <span className="font-bold text-slate-900">
+                            Total: {fmtCedi(s.total)}
+                          </span>
+                          <span className="font-semibold text-emerald-700">
+                            Paid: {fmtCedi(totalPaid)}
+                          </span>
+                          {balanceDue > 0 && (
+                            <span className="font-bold text-red-700">
+                              Due: {fmtCedi(balanceDue)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Sub-tab views */}
@@ -956,20 +1268,54 @@ export function ExpensesCashView({
                             <div className="font-semibold text-slate-900">{row.customerName}</div>
                             <div className="text-[10px] text-slate-500 font-mono">{row.refLabel}</div>
                           </td>
-                          <td className="py-3 px-2 max-w-[320px]">
-                            <div className="flex items-start gap-2">
-                              <span
-                                className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide border ${
-                                  row.kind === 'sale'
-                                    ? 'bg-red-50 border-red-200 text-red-700'
-                                    : row.kind === 'cash-in'
-                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                                      : 'bg-rose-50 border-rose-200 text-rose-700'
-                                }`}
-                              >
-                                {row.categoryTag}
-                              </span>
-                              <span className="text-slate-700 line-clamp-2">{row.purpose}</span>
+                          <td className="py-3 px-2 max-w-[340px]">
+                            <div className="space-y-1">
+                              <div className="flex items-start gap-2">
+                                <span
+                                  className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide border ${
+                                    row.kind === 'sale'
+                                      ? 'bg-red-50 border-red-200 text-red-700'
+                                      : row.kind === 'cash-in'
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                                  }`}
+                                >
+                                  {row.categoryTag}
+                                </span>
+                                <span className="text-slate-700 line-clamp-2">{row.purpose}</span>
+                              </div>
+                              {row.priceChanges && row.priceChanges.length > 0 && (
+                                <div className="pl-1 space-y-0.5">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide border ${
+                                      (row.priceDiffTotal ?? 0) < 0
+                                        ? 'bg-amber-50 border-amber-300 text-amber-800'
+                                        : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                    }`}
+                                  >
+                                    <Tag className="w-2.5 h-2.5" />
+                                    Price Adjusted (
+                                    {(row.priceDiffTotal ?? 0) < 0 ? '-' : '+'}
+                                    {fmtCedi(Math.abs(row.priceDiffTotal ?? 0))})
+                                  </span>
+                                  <div className="text-[10px] font-mono text-slate-600 leading-snug">
+                                    {row.priceChanges.map((pc, pIdx) => (
+                                      <div key={`${row.id}-pc-${pIdx}`}>
+                                        {pc.name}: {fmtCedi(pc.originalPrice)} →{' '}
+                                        <span
+                                          className={
+                                            pc.diffTotal < 0
+                                              ? 'font-semibold text-amber-700'
+                                              : 'font-semibold text-emerald-700'
+                                          }
+                                        >
+                                          {fmtCedi(pc.billedPrice)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           </td>
                           <td className="py-3 px-2 font-mono text-[11px] text-slate-600 whitespace-nowrap">
@@ -1000,6 +1346,15 @@ export function ExpensesCashView({
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
+                            ) : row.rawSale && onViewReceipt ? (
+                              <button
+                                type="button"
+                                onClick={() => onViewReceipt(row.rawSale!)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 text-slate-700 text-[10px] font-semibold cursor-pointer"
+                              >
+                                <Printer className="w-3 h-3" />
+                                Receipt
+                              </button>
                             ) : (
                               <span className="text-[10px] text-slate-300">—</span>
                             )}

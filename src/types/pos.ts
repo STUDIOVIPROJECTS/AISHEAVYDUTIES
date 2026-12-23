@@ -79,6 +79,7 @@ export interface CartItem {
   packSize: number;
   qty: number;
   unitPrice: number;      // price for the active unitMode (single or pack)
+  originalUnitPrice?: number; // catalog/tier unit price before cashier override
   lineTotal: number;
   availableStockPieces: number;
   lowStockThreshold: number;
@@ -134,6 +135,7 @@ export interface SaleItem {
   qty: number;
   piecesDeducted: number;
   unitPrice: number;
+  originalUnitPrice?: number; // catalog/tier unit price when cashier adjusted price
   lineTotal: number;
 }
 

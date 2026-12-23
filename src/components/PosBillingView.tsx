@@ -9,6 +9,7 @@ import {
   PauseCircle,
   Percent,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   UserRound,
@@ -45,6 +46,7 @@ interface PosBillingViewProps {
   onSelectCustomer: (customerId: string) => void;
   onAddProduct: (product: SparePart, unitMode?: 'single' | 'pack') => void;
   onUpdateQty: (index: number, qty: number) => void;
+  onUpdateUnitPrice: (index: number, unitPrice: number) => void;
   onToggleUnit: (index: number) => void;
   onSelectBatch: (index: number, batchNumber: string) => void;
   onRemoveItem: (index: number) => void;
@@ -71,6 +73,7 @@ export function PosBillingView({
   onSelectCustomer,
   onAddProduct,
   onUpdateQty,
+  onUpdateUnitPrice,
   onToggleUnit,
   onSelectBatch,
   onRemoveItem,
@@ -88,6 +91,8 @@ export function PosBillingView({
   const [showTaxDetails, setShowTaxDetails] = useState(true);
   const [quickPickFilter, setQuickPickFilter] = useState<string>('All');
   const [mobilePane, setMobilePane] = useState<'cart' | 'checkout'>('cart');
+  const [editingPriceKey, setEditingPriceKey] = useState<string | null>(null);
+  const [editingPriceDraft, setEditingPriceDraft] = useState<string>('');
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -511,8 +516,74 @@ export function PosBillingView({
                             </button>
                           </div>
                         </td>
-                        <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-800 align-top pt-3">
-                          {formatGHS(item.unitPrice, false)}
+                        <td className="py-2 px-2 text-right align-top">
+                          {(() => {
+                            const rowKey = `${item.productId}-${idx}`;
+                            const isEditing = editingPriceKey === rowKey;
+                            const hasOverride =
+                              typeof item.originalUnitPrice === 'number' &&
+                              Math.abs(item.unitPrice - item.originalUnitPrice) >= 0.005;
+                            const isLower =
+                              hasOverride && item.unitPrice < (item.originalUnitPrice ?? 0);
+                            return (
+                              <div className="flex flex-col items-end gap-0.5">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={50000000}
+                                  step="0.01"
+                                  value={isEditing ? editingPriceDraft : item.unitPrice}
+                                  onFocus={() => {
+                                    setEditingPriceKey(rowKey);
+                                    setEditingPriceDraft(String(item.unitPrice));
+                                  }}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setEditingPriceDraft(raw);
+                                    const parsed = parseFloat(raw);
+                                    if (!Number.isNaN(parsed) && parsed >= 0) {
+                                      onUpdateUnitPrice(idx, parsed);
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    const parsed = parseFloat(editingPriceDraft);
+                                    if (!Number.isNaN(parsed) && parsed >= 0) {
+                                      onUpdateUnitPrice(idx, parsed);
+                                    }
+                                    setEditingPriceKey(null);
+                                  }}
+                                  aria-label={`Unit price for ${item.name}`}
+                                  className={`w-[88px] h-7 px-1.5 text-right font-mono text-xs font-semibold tabular-nums rounded border bg-white focus:outline-none focus:ring-1 ${
+                                    hasOverride
+                                      ? isLower
+                                        ? 'border-amber-400 text-amber-900 bg-amber-50/40 focus:border-amber-500 focus:ring-amber-400'
+                                        : 'border-emerald-400 text-emerald-900 bg-emerald-50/40 focus:border-emerald-500 focus:ring-emerald-400'
+                                      : 'border-gray-300 text-slate-800 focus:border-red-600 focus:ring-red-600'
+                                  }`}
+                                />
+                                {hasOverride && item.originalUnitPrice !== undefined && (
+                                  <div className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums whitespace-nowrap">
+                                    <span
+                                      className={
+                                        isLower ? 'text-amber-700 font-semibold' : 'text-emerald-700 font-semibold'
+                                      }
+                                    >
+                                      Std {formatGHS(item.originalUnitPrice, false)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onUpdateUnitPrice(idx, item.originalUnitPrice!)}
+                                      title="Reset to standard price"
+                                      aria-label={`Reset price for ${item.name}`}
+                                      className="p-0.5 text-slate-400 hover:text-slate-800 cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="py-2 px-2 text-right font-mono font-semibold tabular-nums text-slate-900 align-top pt-3">
                           {formatGHS(item.lineTotal, false)}
