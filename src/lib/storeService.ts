@@ -1,5 +1,11 @@
 import { APP_CONFIG } from '../config/app.config';
 import {
+  previewPendingMigrations,
+  runPendingMigrations,
+  type MigrationDefinition,
+  type MigrationRunSummary,
+} from '../migrations/registry';
+import {
   auditRepository,
   companyProfileRepository,
   completeSaleTransaction,
@@ -8,6 +14,10 @@ import {
   ensureStoreRootExists,
   expenseRepository,
   exportCompleteStoreSnapshot,
+  findStaffByEmail,
+  getStoreCollectionCounts,
+  getStoreCollectionPage,
+  getStoreRecordById,
   heldCartRepository,
   initializeMissingSeedRecords,
   loadStoreSnapshot,
@@ -21,11 +31,18 @@ import {
   storeSettingsRepository,
   subscribeToStore,
   syncWorkspaceRecordsToFirestore,
+  type MigrationLedgerRecord,
+  type PaginatedPage,
   type SeedResult,
+  type StoreCollectionKey,
   type StoreSnapshotData,
   type StoreSubscriptionCallbacks,
   type SyncWorkspaceResult,
 } from '../repositories';
+import {
+  testConnection,
+  type DatabaseErrorCategory,
+} from '../services/firebase/firestore';
 import {
   CustomerService,
   ExpenseService,
@@ -53,7 +70,13 @@ import type {
 
 export const COLLECTION_LIMITS = APP_CONFIG.collectionLimits;
 export type {
+  DatabaseErrorCategory,
+  MigrationDefinition,
+  MigrationLedgerRecord,
+  MigrationRunSummary,
+  PaginatedPage,
   SeedResult,
+  StoreCollectionKey,
   StoreSnapshotData,
   StoreSubscriptionCallbacks,
   SyncWorkspaceResult,
@@ -252,6 +275,13 @@ export async function updateStaffLastActiveInFirestore(
   });
 }
 
+export async function findStaffMemberByEmail(
+  storeId: string,
+  email: string
+): Promise<StaffMember | null> {
+  return findStaffByEmail(storeId, email);
+}
+
 export async function appendAuditLogInFirestore(
   storeId: string,
   entry: AuditEntry
@@ -263,3 +293,73 @@ export async function appendAuditLogInFirestore(
     details: entry.details.slice(0, 300),
   });
 }
+
+export async function loadStoreSettings(storeId: string): Promise<StoreSettings | null> {
+  return storeSettingsRepository.get(storeId);
+}
+
+export async function probeFirestoreConnection(): Promise<{
+  connected: boolean;
+  latencyMs: number;
+  category?: DatabaseErrorCategory;
+}> {
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const result = await testConnection();
+  const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  return {
+    ...result,
+    latencyMs: Math.max(1, Math.round(endedAt - startedAt)),
+  };
+}
+
+export async function fetchStoreCollectionCounts(
+  storeId: string
+): Promise<Record<StoreCollectionKey, number>> {
+  return getStoreCollectionCounts(storeId);
+}
+
+export async function fetchStoreCollectionPage(
+  storeId: string,
+  collectionKey: StoreCollectionKey,
+  pageSize = 25,
+  afterDocId?: string | null
+): Promise<PaginatedPage<{ id: string }>> {
+  return getStoreCollectionPage(storeId, collectionKey, pageSize, afterDocId);
+}
+
+export async function fetchStoreRecordById(
+  storeId: string,
+  collectionKey: StoreCollectionKey,
+  docId: string
+): Promise<{ id: string } | null> {
+  return getStoreRecordById(storeId, collectionKey, docId);
+}
+
+export async function fetchMigrationStatus(storeId: string): Promise<{
+  ledger: MigrationLedgerRecord | null;
+  pending: MigrationDefinition[];
+  alreadyApplied: string[];
+}> {
+  const ledger = await migrationLedgerRepository.getLedger(storeId);
+  const applied = new Set(ledger?.appliedVersions ?? []);
+  const preview = previewPendingMigrations(applied);
+  return {
+    ledger,
+    ...preview,
+  };
+}
+
+export async function executePendingStoreMigrations(
+  storeId: string,
+  environment: 'development' | 'preview' | 'production'
+): Promise<MigrationRunSummary> {
+  const appliedVersions = await migrationLedgerRepository.getAppliedVersions(storeId);
+  return runPendingMigrations({
+    environment,
+    appliedVersions,
+    recordApplied: (version, description) =>
+      migrationLedgerRepository.recordVersion(storeId, version, description),
+    execute: async () => undefined,
+  });
+}
+

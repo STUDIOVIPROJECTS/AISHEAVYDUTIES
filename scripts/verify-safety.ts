@@ -123,6 +123,10 @@ class InMemoryRepository<T extends { id: string }> implements IStoreEntityReposi
     return this.bucket(storeId).has(id);
   }
 
+  async count(storeId: string): Promise<number> {
+    return this.bucket(storeId).size;
+  }
+
   async create(storeId: string, entity: T): Promise<void> {
     this.bucket(storeId).set(entity.id, { ...entity });
   }

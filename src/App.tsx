@@ -20,6 +20,7 @@ import { CheckoutModal } from './components/CheckoutModal';
 import { CustomersView } from './components/CustomersView';
 import { DailyShiftReportView } from './components/DailyShiftReportView';
 import { DashboardView } from './components/DashboardView';
+import { DeveloperConsoleModal } from './components/DeveloperConsoleModal';
 import { ErpSidebar } from './components/ErpSidebar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExpensesCashView } from './components/ExpensesCashView';
@@ -50,6 +51,8 @@ import { useToastNotifications } from './hooks/useToastNotifications';
 import {
   classifyDatabaseError,
   firebaseConfig,
+  provisionStaffAuthAccount,
+  sendStaffPasswordReset,
   testConnection,
   type DatabaseErrorCategory,
 } from './lib/firebase';
@@ -180,12 +183,14 @@ function resolveInitialAppView(): AppView {
 
 function PosApp() {
   const {
-    user,
+    user: rawAuthUser,
     authReady,
     sharedStoreId,
     signIn: signInWithGoogle,
     signOut: signOutUser,
   } = useCloudSyncContext();
+  // Gate all Firestore listeners and writes on email-verified Firebase Auth sessions
+  const user = rawAuthUser?.emailVerified ? rawAuthUser : null;
   const [isSyncing, setIsSyncing] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<
     'idle' | 'connecting' | 'synced' | 'error'
@@ -195,6 +200,7 @@ function PosApp() {
   const [activeView, setActiveView] = useState<AppView>(() => resolveInitialAppView());
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [devConsoleOpen, setDevConsoleOpen] = useState(false);
   const [truncatedCollections, setTruncatedCollections] = useState<string[]>([]);
   const [activeStaffId, setActiveStaffId] = useState<string | null>(() =>
     loadActiveStaffSession()
@@ -213,10 +219,18 @@ function PosApp() {
     if (typeof window === 'undefined') return;
     const handleHashChange = () => {
       const next = window.location.hash.replace(/^#/, '').trim();
+      if (next === 'dev-console' || next === 'developer') {
+        setDevConsoleOpen(true);
+        return;
+      }
       if (isValidAppView(next)) {
         setActiveView(next);
       }
     };
+    const initialHash = window.location.hash.replace(/^#/, '').trim();
+    if (initialHash === 'dev-console' || initialHash === 'developer') {
+      setDevConsoleOpen(true);
+    }
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
@@ -339,7 +353,7 @@ function PosApp() {
     if (user) {
       void flushLocalChangesToCloud('reconnect');
     } else {
-      notify('Back online — connect Google Sync once to upload local records.', 'info');
+      notify('Back online — sign in with your work email & password to sync cloud records.', 'info');
     }
   }, [user, flushLocalChangesToCloud, notify]);
 
@@ -471,7 +485,7 @@ function PosApp() {
         console.error(`Firestore write failed (${label}):`, category, err);
         if (category === 'permission-denied') {
           notify(
-            `Cloud save blocked for ${label} — verify operator Google account permissions.`,
+            `Cloud save blocked for ${label} — verify operator account permissions.`,
             'error',
             {
               title: 'Database Permission Denied',
@@ -597,7 +611,7 @@ function PosApp() {
       if (now - lastErrorToastAt < 8000) return;
       lastErrorToastAt = now;
       if (category === 'permission-denied') {
-        notify('Cloud sync permission denied — verify operator Google account.', 'error');
+        notify('Cloud sync permission denied — verify operator email is verified.', 'error');
       } else if (category === 'quota-exceeded') {
         notify('Firestore daily quota reached — showing local cache.', 'warning');
       } else if (category === 'config-mismatch') {
@@ -710,6 +724,28 @@ function PosApp() {
     () => (activeStaffId ? staff.find((m) => m.id === activeStaffId && m.status === 'active') ?? null : null),
     [activeStaffId, staff]
   );
+
+  const openHiddenDeveloperConsole = useCallback(() => {
+    if (!activeStaff) return;
+    if (activeStaff.role !== 'Admin') {
+      notify('Admin role is required to access the Developer Console.', 'warning');
+      return;
+    }
+    setDevConsoleOpen((prev) => !prev);
+  }, [activeStaff, notify]);
+
+  // Hidden keyboard shortcut: Ctrl+Shift+D (or Cmd+Shift+D)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        openHiddenDeveloperConsole();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openHiddenDeveloperConsole]);
 
   const cashierName = useMemo(
     () => activeStaff?.fullName || activeShift?.cashierName || 'Samuel Adjei',
@@ -1457,7 +1493,11 @@ function PosApp() {
   };
 
   // Staff handlers
-  const handleSaveStaff = async (member: StaffMember, isNew: boolean) => {
+  const handleSaveStaff = async (
+    member: StaffMember,
+    isNew: boolean,
+    loginPassword?: string
+  ) => {
     setStaff((prev) =>
       isNew ? [...prev, member] : prev.map((m) => (m.id === member.id ? member : m))
     );
@@ -1466,6 +1506,53 @@ function PosApp() {
     await runCloudWrite('staff account', () =>
       upsertStaffInFirestore(sharedStoreId, member, isNew)
     );
+
+    if (loginPassword && loginPassword.length >= 6) {
+      const authRes = await provisionStaffAuthAccount(
+        member.email,
+        loginPassword,
+        member.fullName
+      );
+      if (authRes.status === 'created') {
+        notify(authRes.message, 'success', { durationMs: 7000 });
+      } else if (authRes.status === 'already-exists') {
+        notify(authRes.message, 'info', { durationMs: 7000 });
+      } else {
+        notify(authRes.message, 'warning', {
+          title: 'Browser Login Setup Needed',
+          durationMs: 9000,
+        });
+      }
+    }
+  };
+
+  const handleSendStaffPasswordReset = async (email: string) => {
+    const clean = email.trim();
+    if (!clean.includes('@')) {
+      notify('Staff account must have a valid email address first.', 'warning');
+      return;
+    }
+    try {
+      await sendStaffPasswordReset(clean);
+      notify(`Password reset link sent to ${clean}.`, 'success');
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code === 'auth/user-not-found') {
+        notify(
+          `No browser login exists yet for ${clean}. Enter a password below and save to create one.`,
+          'warning',
+          { durationMs: 7000 }
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        notify(
+          'Enable Email/Password in Firebase Console → Authentication → Sign-in method first.',
+          'warning',
+          { durationMs: 8000 }
+        );
+      } else {
+        notify('Could not send password reset email right now.', 'error');
+      }
+    }
   };
 
   const handleRemoveStaff = async (staffId: string) => {
@@ -1510,11 +1597,15 @@ function PosApp() {
     setActiveStaffId(member.id);
     saveActiveStaffSession(member.id);
     const lastActiveIso = new Date().toISOString();
-    setStaff((prev) =>
-      prev.map((m) =>
+    setStaff((prev) => {
+      const exists = prev.some((m) => m.id === member.id);
+      if (!exists) {
+        return [...prev, { ...member, lastActive: lastActiveIso }];
+      }
+      return prev.map((m) =>
         m.id === member.id ? { ...m, lastActive: lastActiveIso } : m
-      )
-    );
+      );
+    });
 
     if (user) {
       void runCloudWrite('staff activity', () =>
@@ -1548,11 +1639,6 @@ function PosApp() {
       window.history.replaceState(null, '', '#dashboard');
     }
     notify(`Signed in as ${member.fullName} (${member.role}).`, 'success');
-
-    // Automatically pair Google Cloud Sync on first login if this browser is not yet connected
-    if (authReady && !user && isOnline) {
-      void handleConnectCloudSync({ silentOnCancel: true });
-    }
   };
 
   const handleSignOut = () => {
@@ -1823,6 +1909,8 @@ function PosApp() {
       <>
         <StaffLoginPage
           branchName={settings.branchName}
+          sharedStoreId={sharedStoreId}
+          cloudConnected={Boolean(user)}
           staff={staff}
           onLoginSuccess={handleStaffLogin}
           onNotify={notify}
@@ -1850,6 +1938,7 @@ function PosApp() {
           setMobileNavOpen(false);
         }}
         onSignOut={handleSignOut}
+        onBrandSecretTrigger={openHiddenDeveloperConsole}
       />
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -2004,9 +2093,12 @@ function PosApp() {
             <StaffPermissionsView
               staff={staff}
               currentStaffId={activeStaff?.id ?? null}
-              onSaveStaff={(m, isNew) => void handleSaveStaff(m, isNew)}
+              onSaveStaff={(m, isNew, loginPassword) =>
+                void handleSaveStaff(m, isNew, loginPassword)
+              }
               onRemoveStaff={(id) => void handleRemoveStaff(id)}
               onTogglePermission={(id, key) => void handleTogglePermission(id, key)}
+              onSendPasswordReset={handleSendStaffPasswordReset}
             />
           )}
 
@@ -2298,6 +2390,48 @@ function PosApp() {
           </div>
         </div>
       )}
+
+      {/* Hidden Developer Console (Admin-only via Ctrl+Shift+D, #dev-console, or 7x AIS mark click) */}
+      <DeveloperConsoleModal
+        open={devConsoleOpen && activeStaff.role === 'Admin'}
+        onClose={() => {
+          setDevConsoleOpen(false);
+          if (
+            typeof window !== 'undefined' &&
+            (window.location.hash === '#dev-console' || window.location.hash === '#developer')
+          ) {
+            window.history.replaceState(null, '', `#${activeView}`);
+          }
+        }}
+        backupData={{
+          settings,
+          companyProfile,
+          products,
+          customers,
+          heldCarts,
+          shifts,
+          sales,
+          quotations,
+          expenses,
+          services,
+          staff,
+          auditLogs,
+          customerTransactions,
+        }}
+        isSyncingCloud={isSyncing}
+        onConnectCloudSync={() => void handleConnectCloudSync()}
+        onDisconnectCloudSync={() => void handleDisconnectCloudSync()}
+        onSyncCloudNow={() => void handleManualCloudSync()}
+        onExportCloudBackup={handleExportCloudBackup}
+        onApplyBackupRestore={handleApplyBackupRestore}
+        onSeedCloudData={() => void handleSeedCloudData()}
+        onClearLocalCacheOnly={() => {
+          clearLocalWorkspace();
+          clearLocalCompanyProfile();
+          notify('Browser cache cleared. Cloud records in Firestore remain intact.', 'info');
+        }}
+        onNotify={notify}
+      />
 
       {/* Stacked toast notifications */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />

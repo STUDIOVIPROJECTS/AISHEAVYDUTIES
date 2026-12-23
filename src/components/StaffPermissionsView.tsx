@@ -19,9 +19,10 @@ import type {
 interface StaffPermissionsViewProps {
   staff: StaffMember[];
   currentStaffId?: string | null;
-  onSaveStaff: (member: StaffMember, isNew: boolean) => void;
+  onSaveStaff: (member: StaffMember, isNew: boolean, loginPassword?: string) => void;
   onRemoveStaff?: (staffId: string) => void;
   onTogglePermission: (staffId: string, key: keyof StaffPermissions) => void;
+  onSendPasswordReset?: (email: string) => Promise<void> | void;
 }
 
 const ALL_TABS: Array<{ id: AppView; label: string; chip: string }> = [
@@ -145,6 +146,7 @@ export function StaffPermissionsView({
   onSaveStaff,
   onRemoveStaff,
   onTogglePermission,
+  onSendPasswordReset,
 }: StaffPermissionsViewProps) {
   // Add Staff Modal
   const [addOpen, setAddOpen] = useState(false);
@@ -153,6 +155,7 @@ export function StaffPermissionsView({
   const [phone, setPhone] = useState('');
   const [department, setDepartment] = useState('General Operations');
   const [role, setRole] = useState<StaffRole>('Cashier');
+  const [loginPassword, setLoginPassword] = useState('');
   const [pinCode, setPinCode] = useState('');
   const [qualityAssigned, setQualityAssigned] = useState(false);
   const [selectedTabs, setSelectedTabs] = useState<AppView[]>(defaultTabsForRole('Cashier'));
@@ -165,6 +168,7 @@ export function StaffPermissionsView({
   const [editDept, setEditDept] = useState('');
   const [editQuality, setEditQuality] = useState(false);
   const [editPin, setEditPin] = useState('');
+  const [editLoginPassword, setEditLoginPassword] = useState('');
   const [editError, setEditError] = useState('');
 
   // Remove confirmation modal
@@ -178,6 +182,7 @@ export function StaffPermissionsView({
     setPhone('');
     setRole('Cashier');
     setDepartment('General Operations');
+    setLoginPassword('');
     setPinCode('');
     setQualityAssigned(false);
     setSelectedTabs(defaultTabsForRole('Cashier'));
@@ -195,13 +200,17 @@ export function StaffPermissionsView({
     e.preventDefault();
     const cleanName = fullName.trim();
     const cleanEmail = email.trim();
-    if (cleanName.length < 2 || cleanEmail.length < 3) {
-      setAddError('Full name (min 2 chars) and work email (min 3 chars) are required.');
+    if (cleanName.length < 2 || !cleanEmail.includes('@')) {
+      setAddError('Full name (min 2 chars) and a valid work email address are required.');
+      return;
+    }
+    if (loginPassword.length < 6) {
+      setAddError('Login password must be at least 6 characters for browser sign-in.');
       return;
     }
     const rawPin = pinCode.replace(/\D/g, '').slice(0, 8);
     if (rawPin.length < 4) {
-      setAddError('Enter a numeric PIN between 4 and 8 digits.');
+      setAddError('Enter a numeric Fast PIN between 4 and 8 digits.');
       return;
     }
     if (selectedTabs.length === 0) {
@@ -225,7 +234,7 @@ export function StaffPermissionsView({
       lastActive: new Date().toISOString(),
       permissions: defaultPermissionsForRole(role),
     };
-    onSaveStaff(member, true);
+    onSaveStaff(member, true, loginPassword);
     setAddOpen(false);
   };
 
@@ -236,6 +245,7 @@ export function StaffPermissionsView({
     setEditDept(member.department || defaultDepartmentForRole(member.role));
     setEditQuality(Boolean(member.qualityAssigned));
     setEditPin('');
+    setEditLoginPassword('');
     setEditError('');
   };
 
@@ -252,6 +262,10 @@ export function StaffPermissionsView({
     if (!editingMember) return;
     if (editTabs.length === 0) {
       setEditError('Select at least one accessible tab.');
+      return;
+    }
+    if (editLoginPassword.length > 0 && editLoginPassword.length < 6) {
+      setEditError('Cloud login password must be at least 6 characters.');
       return;
     }
 
@@ -278,7 +292,7 @@ export function StaffPermissionsView({
       };
     }
 
-    onSaveStaff(updated, false);
+    onSaveStaff(updated, false, editLoginPassword || undefined);
     setEditingMember(null);
   };
 
@@ -584,6 +598,25 @@ export function StaffPermissionsView({
                     placeholder="staff@company.com"
                     className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B6B3A]"
                   />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Use a real inbox — receives a verification link for new-browser login.
+                  </p>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Login Password (min 6 chars) *
+                  </label>
+                  <input
+                    required
+                    type="password"
+                    minLength={6}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B6B3A]"
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Phone</label>
@@ -788,6 +821,37 @@ export function StaffPermissionsView({
                     className="w-full h-9 px-3 rounded-xl border border-gray-200 font-mono text-xs text-slate-900"
                   />
                 </div>
+              </div>
+
+              <div className="p-3 rounded-xl border border-gray-200 bg-slate-50/60 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-slate-800">
+                      Browser Login (Email + Password)
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Create an initial login password or email a password reset link.
+                    </div>
+                  </div>
+                  {onSendPasswordReset && (
+                    <button
+                      type="button"
+                      onClick={() => void onSendPasswordReset(liveEditingMember.email)}
+                      className="h-8 px-3 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-[11px] font-semibold text-slate-700 shrink-0 cursor-pointer"
+                    >
+                      Send Reset Email
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  maxLength={128}
+                  value={editLoginPassword}
+                  onChange={(e) => setEditLoginPassword(e.target.value)}
+                  placeholder="Set new cloud login password (min 6 chars, optional)"
+                  className="w-full h-9 px-3 rounded-xl border border-gray-200 bg-white text-xs text-slate-900"
+                />
               </div>
 
               <label className="flex items-center gap-2.5 p-3 rounded-xl border border-gray-200 bg-slate-50/60 cursor-pointer">

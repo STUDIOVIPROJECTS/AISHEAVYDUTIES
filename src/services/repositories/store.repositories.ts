@@ -128,6 +128,79 @@ export function findTransactionsByCustomer(storeId: string, customerId: string, 
   return customerTransactionRepository.findByField(storeId, 'customerId', customerId, maxItems);
 }
 
+export async function findStaffByEmail(
+  storeId: string,
+  email: string
+): Promise<StaffMember | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  const { items } = await staffRepository.list(storeId);
+  return (
+    items.find((m) => !m.archived && m.email.trim().toLowerCase() === normalized) ?? null
+  );
+}
+
+export type StoreCollectionKey =
+  | 'products'
+  | 'customers'
+  | 'heldCarts'
+  | 'shifts'
+  | 'sales'
+  | 'quotations'
+  | 'expenses'
+  | 'services'
+  | 'staff'
+  | 'auditLogs'
+  | 'customerTransactions';
+
+const COLLECTION_REPOSITORIES: Record<
+  StoreCollectionKey,
+  BaseFirestoreSubcollectionRepository<{ id: string }>
+> = {
+  products: productRepository,
+  customers: customerRepository,
+  heldCarts: heldCartRepository,
+  shifts: shiftRepository,
+  sales: saleRepository,
+  quotations: quotationRepository,
+  expenses: expenseRepository,
+  services: serviceRepository,
+  staff: staffRepository,
+  auditLogs: auditRepository,
+  customerTransactions: customerTransactionRepository,
+};
+
+export async function getStoreCollectionCounts(
+  storeId: string
+): Promise<Record<StoreCollectionKey, number>> {
+  const keys = Object.keys(COLLECTION_REPOSITORIES) as StoreCollectionKey[];
+  const counts = await Promise.all(
+    keys.map((key) => COLLECTION_REPOSITORIES[key].count(storeId))
+  );
+  const out = {} as Record<StoreCollectionKey, number>;
+  keys.forEach((key, idx) => {
+    out[key] = counts[idx];
+  });
+  return out;
+}
+
+export function getStoreCollectionPage(
+  storeId: string,
+  collectionKey: StoreCollectionKey,
+  pageSize = 25,
+  afterDocId?: string | null
+) {
+  return COLLECTION_REPOSITORIES[collectionKey].listPage(storeId, pageSize, afterDocId);
+}
+
+export function getStoreRecordById(
+  storeId: string,
+  collectionKey: StoreCollectionKey,
+  docId: string
+) {
+  return COLLECTION_REPOSITORIES[collectionKey].getById(storeId, docId);
+}
+
 export const storeSettingsRepository = {
   async get(storeId: string): Promise<StoreSettings | null> {
     const path = `stores/${storeId}`;
@@ -251,18 +324,32 @@ export interface MigrationLedgerRecord {
 }
 
 export const migrationLedgerRepository = {
-  async getAppliedVersions(storeId: string): Promise<Set<string>> {
+  async getLedger(storeId: string): Promise<MigrationLedgerRecord | null> {
     const path = `stores/${storeId}/config/migrations`;
     try {
       const snap = await withRetry(() =>
         getDoc(doc(db, 'stores', storeId, 'config', 'migrations'))
       );
-      if (!snap.exists()) return new Set();
-      const raw = snap.data().appliedVersions;
-      return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : []);
+      if (!snap.exists()) return null;
+      const data = snap.data();
+      return {
+        appliedVersions: Array.isArray(data.appliedVersions)
+          ? data.appliedVersions.filter((v): v is string => typeof v === 'string')
+          : [],
+        lastAppliedVersion:
+          typeof data.lastAppliedVersion === 'string' ? data.lastAppliedVersion : '',
+        lastDescription:
+          typeof data.lastDescription === 'string' ? data.lastDescription : '',
+        updatedAt: data.updatedAt,
+      };
     } catch (err) {
       handleFirestoreError(err, OperationType.GET, path);
     }
+  },
+
+  async getAppliedVersions(storeId: string): Promise<Set<string>> {
+    const ledger = await this.getLedger(storeId);
+    return new Set(ledger?.appliedVersions ?? []);
   },
 
   async recordVersion(

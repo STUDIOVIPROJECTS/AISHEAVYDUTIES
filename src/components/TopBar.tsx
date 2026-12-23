@@ -29,6 +29,7 @@ interface TopBarProps {
   onOpenMobileNav?: () => void;
   onNavigate: (view: AppView) => void;
   onSignOut: () => void;
+  onBrandSecretTrigger?: () => void;
 }
 
 export function TopBar({
@@ -44,12 +45,32 @@ export function TopBar({
   onOpenMobileNav,
   onNavigate,
   onSignOut,
+  onBrandSecretTrigger,
 }: TopBarProps) {
   const shiftOpen = activeShift?.status === 'open';
   const [menuOpen, setMenuOpen] = useState(false);
   const [quickTourOpen, setQuickTourOpen] = useState(false);
   const [dimMode, setDimMode] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const brandTapRef = useRef<{ count: number; startedAt: number }>({
+    count: 0,
+    startedAt: 0,
+  });
+
+  const handleBrandMarkClick = () => {
+    if (!onBrandSecretTrigger) return;
+    const now = Date.now();
+    if (now - brandTapRef.current.startedAt > 2500) {
+      brandTapRef.current = { count: 1, startedAt: now };
+      return;
+    }
+    const nextCount = brandTapRef.current.count + 1;
+    brandTapRef.current.count = nextCount;
+    if (nextCount >= 7) {
+      brandTapRef.current = { count: 0, startedAt: 0 };
+      onBrandSecretTrigger();
+    }
+  };
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -94,7 +115,10 @@ export function TopBar({
         )}
 
         <div className="flex items-center gap-2 min-w-0 shrink">
-          <div className="w-7 h-7 rounded-lg bg-[#B91C1C] flex items-center justify-center font-extrabold text-xs text-white tracking-tight shrink-0">
+          <div
+            onClick={handleBrandMarkClick}
+            className="w-7 h-7 rounded-lg bg-[#B91C1C] flex items-center justify-center font-extrabold text-xs text-white tracking-tight shrink-0"
+          >
             AIS
           </div>
           <span className="font-bold text-xs sm:text-sm text-slate-900 truncate max-w-[100px] sm:max-w-[200px] md:max-w-none tracking-tight">

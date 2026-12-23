@@ -1,9 +1,15 @@
 export { firebaseApp } from '../services/firebase/firebase.app';
 export {
   auth,
+  provisionStaffAuthAccount,
+  reloadCurrentUser,
+  resendCurrentUserVerification,
+  sendStaffPasswordReset,
+  signInWithEmailPassword,
   signInWithGoogle,
   signOutUser,
   subscribeToAuthState,
+  type StaffAuthProvisionResult,
   type User,
 } from '../services/firebase/firebase.auth';
 export {

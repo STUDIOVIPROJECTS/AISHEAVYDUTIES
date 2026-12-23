@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   documentId,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -62,6 +63,7 @@ export interface IStoreEntityRepository<T extends { id: string }> {
     maxItems?: number
   ): Promise<T[]>;
   exists(storeId: string, id: string): Promise<boolean>;
+  count(storeId: string): Promise<number>;
   create(storeId: string, entity: T): Promise<void>;
   update(storeId: string, id: string, patch: Record<string, unknown>): Promise<void>;
   softArchive(storeId: string, id: string): Promise<void>;
@@ -160,9 +162,18 @@ export class BaseFirestoreSubcollectionRepository<T extends { id: string }>
     }
   }
 
+  async count(storeId: string): Promise<number> {
+    try {
+      const snap = await withRetry(() => getCountFromServer(this.colRef(storeId)));
+      return snap.data().count;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, this.colPath(storeId));
+    }
+  }
+
   async listPage(
     storeId: string,
-    pageSize = APP_CONFIG.paginationPageSize,
+    pageSize: number = APP_CONFIG.paginationPageSize,
     afterDocId?: string | null
   ): Promise<PaginatedPage<T>> {
     try {
