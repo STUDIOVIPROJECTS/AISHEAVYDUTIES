@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatShortDateTime, generateSafeId } from '../lib/pricing';
+import { useAnimatedNumber } from '../hooks/useAnimatedNumber';
 import type {
   AppView,
   Customer,
@@ -368,6 +369,11 @@ export function ExpensesCashView({
     };
   }, [allRows, filteredRows, sales, entries, todayKey]);
 
+  const animTodayNet = useAnimatedNumber(metrics.todayNet);
+  const animTotalNet = useAnimatedNumber(metrics.totalNet);
+  const animTotalInflow = useAnimatedNumber(metrics.totalInflow);
+  const animTotalOutflow = useAnimatedNumber(metrics.totalOutflow);
+
   const dailyCustomerBreakdown = useMemo(() => {
     const map = new Map<
       string,
@@ -667,8 +673,8 @@ export function ExpensesCashView({
             </span>
           </div>
           <div className="font-mono text-lg sm:text-2xl font-bold tabular-nums text-slate-900 my-1 truncate">
-            {metrics.todayNet < 0 ? '-' : ''}
-            {fmtCedi(metrics.todayNet)}
+            {animTodayNet < 0 ? '-' : ''}
+            {fmtCedi(animTodayNet)}
           </div>
           <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
             <span className="text-emerald-700 font-semibold">
@@ -690,8 +696,8 @@ export function ExpensesCashView({
             </span>
           </div>
           <div className="font-mono text-lg sm:text-2xl font-bold tabular-nums text-red-700 my-1 truncate">
-            {metrics.totalNet < 0 ? '-' : ''}
-            {fmtCedi(metrics.totalNet)}
+            {animTotalNet < 0 ? '-' : ''}
+            {fmtCedi(animTotalNet)}
           </div>
           <div className="text-[11px] text-slate-500">
             Calculated across {allRows.length} transactions
@@ -706,7 +712,7 @@ export function ExpensesCashView({
             <ArrowDownLeft className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="font-mono text-lg sm:text-2xl font-bold tabular-nums text-emerald-700 my-1 truncate">
-            +{fmtCedi(metrics.totalInflow)}
+            +{fmtCedi(animTotalInflow)}
           </div>
           <div className="text-[11px] text-slate-500">
             Customer order payments &amp; cash-in collected
@@ -721,7 +727,7 @@ export function ExpensesCashView({
             <ArrowUpRight className="w-4 h-4 text-red-600" />
           </div>
           <div className="font-mono text-lg sm:text-2xl font-bold tabular-nums text-red-600 my-1 truncate">
-            -{fmtCedi(metrics.totalOutflow)}
+            -{fmtCedi(animTotalOutflow)}
           </div>
           <div className="text-[11px] text-slate-500">
             Operational cash disbursements

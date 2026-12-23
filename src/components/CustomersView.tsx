@@ -19,6 +19,7 @@ import {
   getTierLabel,
   round2,
 } from '../lib/pricing';
+import { useAnimatedNumber } from '../hooks/useAnimatedNumber';
 import type {
   Customer,
   CustomerTransaction,
@@ -195,6 +196,11 @@ export function CustomersView({
       totalOrders,
     };
   }, [customers.length, metricsMap]);
+
+  const animTotalCustomers = useAnimatedNumber(kpis.totalCustomers, { decimals: 0 });
+  const animTotalReceivable = useAnimatedNumber(kpis.totalReceivable);
+  const animTotalDeposits = useAnimatedNumber(kpis.totalDeposits);
+  const animTotalBilled = useAnimatedNumber(kpis.totalBilled);
 
   const filteredCustomers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -421,7 +427,7 @@ export function CustomersView({
             Total Customers
           </div>
           <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-            {kpis.totalCustomers}
+            {animTotalCustomers.toLocaleString('en-GH')}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5">
             Active accounts &amp; walk-ins
@@ -432,7 +438,7 @@ export function CustomersView({
             Total Receivable
           </div>
           <div className="text-xl font-bold font-mono tabular-nums text-amber-700 mt-1">
-            {formatCedi(kpis.totalReceivable)}
+            {formatCedi(animTotalReceivable)}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5">
             {kpis.debtorCount} debtor{kpis.debtorCount === 1 ? '' : 's'}
@@ -443,7 +449,7 @@ export function CustomersView({
             Customer Deposits
           </div>
           <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
-            {formatCedi(kpis.totalDeposits)}
+            {formatCedi(animTotalDeposits)}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5">
             {kpis.depositCount} account{kpis.depositCount === 1 ? '' : 's'} with deposits
@@ -454,7 +460,7 @@ export function CustomersView({
             Lifetime Billed
           </div>
           <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-            {formatCedi(kpis.totalBilled)}
+            {formatCedi(animTotalBilled)}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5">
             {kpis.totalOrders} completed order{kpis.totalOrders === 1 ? '' : 's'}

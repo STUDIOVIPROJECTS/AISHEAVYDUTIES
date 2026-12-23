@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatGHS, formatShortDateTime, generateSafeId, isExpiringSoon } from '../lib/pricing';
+import { useAnimatedNumber } from '../hooks/useAnimatedNumber';
 import type { AuditEntry, SparePart } from '../types/pos';
 import type { NotifyFn } from './ToastContainer';
 
@@ -318,6 +319,14 @@ export function InventoryView({
     };
   }, [restockOnlyRows]);
 
+  const animTotalQty = useAnimatedNumber(stockTotals.totalQty, { decimals: 0 });
+  const animTotalCostValue = useAnimatedNumber(stockTotals.totalCostValue);
+  const animTotalRetailValue = useAnimatedNumber(stockTotals.totalRetailValue);
+  const animTotalProfit = useAnimatedNumber(stockTotals.totalProfit);
+  const animRestockEvents = useAnimatedNumber(restockStats.totalEvents, { decimals: 0 });
+  const animRestockUnits = useAnimatedNumber(restockStats.totalUnits, { decimals: 0 });
+  const animLogCount = useAnimatedNumber(inventoryHistoryRows.length, { decimals: 0 });
+
   const filteredHistoryRows = useMemo(() => {
     const base = historyFilter === 'restocks' ? restockOnlyRows : inventoryHistoryRows;
     const q = historySearch.trim().toLowerCase();
@@ -537,7 +546,7 @@ export function InventoryView({
             Total Stock Quantity
           </div>
           <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-900 mt-0.5">
-            {stockTotals.totalQty.toLocaleString('en-GH')}
+            {animTotalQty.toLocaleString('en-GH')}
           </div>
           <div className="text-[11px] text-slate-500 tabular-nums">
             {products.length.toLocaleString('en-GH')} SKU{products.length === 1 ? '' : 's'}
@@ -550,7 +559,7 @@ export function InventoryView({
             Stock Cost Value
           </div>
           <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-900 mt-0.5">
-            {formatGHS(stockTotals.totalCostValue)}
+            {formatGHS(animTotalCostValue)}
           </div>
           <div className="text-[11px] text-slate-500">At unit cost price</div>
         </div>
@@ -560,7 +569,7 @@ export function InventoryView({
             Retail Stock Value
           </div>
           <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-900 mt-0.5">
-            {formatGHS(stockTotals.totalRetailValue)}
+            {formatGHS(animTotalRetailValue)}
           </div>
           <div className="text-[11px] text-slate-500">Potential gross sales</div>
         </div>
@@ -574,7 +583,7 @@ export function InventoryView({
               stockTotals.totalProfit < 0 ? 'text-red-700' : 'text-emerald-700'
             }`}
           >
-            {formatGHS(stockTotals.totalProfit)}
+            {formatGHS(animTotalProfit)}
           </div>
           <div className="text-[11px] text-slate-500 tabular-nums">
             {stockTotals.marginPct.toFixed(1)}% margin
@@ -826,7 +835,7 @@ export function InventoryView({
                 Total Restocks
               </div>
               <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-900 mt-0.5">
-                {restockStats.totalEvents.toLocaleString('en-GH')}
+                {animRestockEvents.toLocaleString('en-GH')}
               </div>
               <div className="text-[11px] text-slate-500 tabular-nums">
                 {restockStats.uniqueSkus} unique SKU{restockStats.uniqueSkus === 1 ? '' : 's'} restocked
@@ -838,7 +847,7 @@ export function InventoryView({
                 Total Units Added
               </div>
               <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-emerald-700 mt-0.5">
-                +{restockStats.totalUnits.toLocaleString('en-GH')}
+                +{animRestockUnits.toLocaleString('en-GH')}
               </div>
               <div className="text-[11px] text-slate-500">Across batch restocks</div>
             </div>
@@ -864,7 +873,7 @@ export function InventoryView({
                 Inventory Log Entries
               </div>
               <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-900 mt-0.5">
-                {inventoryHistoryRows.length.toLocaleString('en-GH')}
+                {animLogCount.toLocaleString('en-GH')}
               </div>
               <div className="text-[11px] text-slate-500">Synced with Firebase</div>
             </div>

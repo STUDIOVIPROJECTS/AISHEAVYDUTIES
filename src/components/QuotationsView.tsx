@@ -19,6 +19,7 @@ import {
   getUnitPrice,
   round2,
 } from '../lib/pricing';
+import { useAnimatedNumber } from '../hooks/useAnimatedNumber';
 import type {
   Customer,
   ExtendedCompanyProfile,
@@ -88,6 +89,11 @@ export function QuotationsView({
     const convertedCount = quotations.filter((q) => q.status === 'converted').length;
     return { total: quotations.length, openCount: open.length, approvedVal, totalPipeline, convertedCount };
   }, [quotations]);
+
+  const animPipeline = useAnimatedNumber(stats.totalPipeline);
+  const animApprovedVal = useAnimatedNumber(stats.approvedVal);
+  const animConverted = useAnimatedNumber(stats.convertedCount, { decimals: 0 });
+  const animTotalQuotes = useAnimatedNumber(stats.total, { decimals: 0 });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -210,7 +216,7 @@ export function QuotationsView({
         <div className="bg-white border border-gray-200 rounded p-3">
           <div className="text-[11px] text-slate-500">Open Pipeline Value</div>
           <div className="font-mono text-base font-bold tabular-nums text-slate-900 mt-1">
-            {formatGHS(stats.totalPipeline)}
+            {formatGHS(animPipeline)}
           </div>
           <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
             {stats.openCount} active quotation{stats.openCount === 1 ? '' : 's'}
@@ -219,19 +225,19 @@ export function QuotationsView({
         <div className="bg-white border border-gray-200 rounded p-3">
           <div className="text-[11px] text-slate-500">Approved (Ready to Bill)</div>
           <div className="font-mono text-base font-bold tabular-nums text-red-700 mt-1">
-            {formatGHS(stats.approvedVal)}
+            {formatGHS(animApprovedVal)}
           </div>
         </div>
         <div className="bg-white border border-gray-200 rounded p-3">
           <div className="text-[11px] text-slate-500">Converted to Invoices</div>
           <div className="font-mono text-base font-bold tabular-nums text-slate-900 mt-1">
-            {stats.convertedCount}
+            {animConverted.toLocaleString('en-GH')}
           </div>
         </div>
         <div className="bg-white border border-gray-200 rounded p-3">
           <div className="text-[11px] text-slate-500">Total Quotations</div>
           <div className="font-mono text-base font-bold tabular-nums text-slate-900 mt-1">
-            {stats.total}
+            {animTotalQuotes.toLocaleString('en-GH')}
           </div>
         </div>
       </div>
