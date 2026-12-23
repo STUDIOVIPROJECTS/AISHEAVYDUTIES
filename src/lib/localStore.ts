@@ -252,7 +252,7 @@ export function clearLocalWorkspace(
 
 export function loadActiveStaffSession(
   storage: Pick<Storage, 'getItem'> | undefined = typeof window !== 'undefined'
-    ? window.localStorage
+    ? window.sessionStorage
     : undefined
 ): string | null {
   if (!storage) return null;
@@ -267,7 +267,7 @@ export function loadActiveStaffSession(
 export function saveActiveStaffSession(
   staffId: string,
   storage: Pick<Storage, 'setItem'> | undefined = typeof window !== 'undefined'
-    ? window.localStorage
+    ? window.sessionStorage
     : undefined
 ): void {
   if (!storage) return;
@@ -280,20 +280,28 @@ export function saveActiveStaffSession(
 
 export function clearActiveStaffSession(
   storage: Pick<Storage, 'removeItem'> | undefined = typeof window !== 'undefined'
-    ? window.localStorage
+    ? window.sessionStorage
     : undefined
 ): void {
-  if (!storage) return;
-  try {
-    storage.removeItem(ACTIVE_STAFF_STORAGE_KEY);
-  } catch {
-    // ignore storage errors
+  if (storage) {
+    try {
+      storage.removeItem(ACTIVE_STAFF_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (typeof window !== 'undefined' && storage === window.sessionStorage) {
+    try {
+      window.localStorage.removeItem(ACTIVE_STAFF_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
   }
 }
 
 export function loadActiveViewPreference(
   storage: Pick<Storage, 'getItem'> | undefined = typeof window !== 'undefined'
-    ? window.localStorage
+    ? window.sessionStorage
     : undefined
 ): string | null {
   if (!storage) return null;
@@ -308,7 +316,7 @@ export function loadActiveViewPreference(
 export function saveActiveViewPreference(
   view: string,
   storage: Pick<Storage, 'setItem'> | undefined = typeof window !== 'undefined'
-    ? window.localStorage
+    ? window.sessionStorage
     : undefined
 ): void {
   if (!storage) return;
@@ -321,14 +329,22 @@ export function saveActiveViewPreference(
 
 export function clearActiveViewPreference(
   storage: Pick<Storage, 'removeItem'> | undefined = typeof window !== 'undefined'
-    ? window.localStorage
+    ? window.sessionStorage
     : undefined
 ): void {
-  if (!storage) return;
-  try {
-    storage.removeItem(ACTIVE_VIEW_STORAGE_KEY);
-  } catch {
-    // ignore storage errors
+  if (storage) {
+    try {
+      storage.removeItem(ACTIVE_VIEW_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (typeof window !== 'undefined' && storage === window.sessionStorage) {
+    try {
+      window.localStorage.removeItem(ACTIVE_VIEW_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
   }
 }
 

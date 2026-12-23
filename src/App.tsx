@@ -211,7 +211,24 @@ function PosApp() {
     loadActiveStaffSession()
   );
 
-  // Sync active page view with URL hash & localStorage so browser refresh stays on the current page
+  // Fresh tabs/opens always start from the login page (sessionStorage is empty),
+  // while refreshing the current tab preserves activeStaffId and the current view.
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('ais-active-staff-id');
+        window.localStorage.removeItem('ais-active-view-v1');
+      } catch {
+        // ignore storage errors
+      }
+      if (!activeStaffId && window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Sync active page view with URL hash & sessionStorage while a staff member is signed in
   useEffect(() => {
     if (!activeStaffId) return;
     saveActiveViewPreference(activeView);
