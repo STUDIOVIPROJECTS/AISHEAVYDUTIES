@@ -1,6 +1,7 @@
 export { firebaseApp } from '../services/firebase/firebase.app';
 export {
   auth,
+  changeCurrentUserPassword,
   provisionStaffAuthAccount,
   reloadCurrentUser,
   resendCurrentUserVerification,

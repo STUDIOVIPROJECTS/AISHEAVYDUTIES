@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { APP_CONFIG } from '../config/app.config';
 import type { AppView, Shift, StaffMember } from '../types/pos';
+import { UserProfileModal } from './UserProfileModal';
 
 interface TopBarProps {
   branchName: string;
@@ -25,6 +26,13 @@ interface TopBarProps {
   alertCount: number;
   activeStaff: StaffMember | null;
   cloudConnected?: boolean;
+  authUserEmail?: string | null;
+  authHasPasswordProvider?: boolean;
+  onChangePassword?: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onSendPasswordReset?: (email: string) => Promise<void> | void;
   onConnectCloudSync?: () => void;
   onOpenHeldCarts: () => void;
   onOpenMobileNav?: () => void;
@@ -41,6 +49,10 @@ export function TopBar({
   alertCount,
   activeStaff,
   cloudConnected = false,
+  authUserEmail,
+  authHasPasswordProvider = false,
+  onChangePassword,
+  onSendPasswordReset,
   onConnectCloudSync,
   onOpenHeldCarts,
   onOpenMobileNav,
@@ -50,13 +62,35 @@ export function TopBar({
 }: TopBarProps) {
   const shiftOpen = activeShift?.status === 'open';
   const [menuOpen, setMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [quickTourOpen, setQuickTourOpen] = useState(false);
-  const [dimMode, setDimMode] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return (
+        document.documentElement.classList.contains('dark') ||
+        window.localStorage.getItem('ais-theme-mode') === 'dark'
+      );
+    } catch {
+      return false;
+    }
+  });
   const menuRef = useRef<HTMLDivElement>(null);
   const brandTapRef = useRef<{ count: number; startedAt: number }>({
     count: 0,
     startedAt: 0,
   });
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.filter = '';
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      window.localStorage.setItem('ais-theme-mode', darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  }, [darkMode]);
 
   const handleBrandMarkClick = () => {
     if (!onBrandSecretTrigger) return;
@@ -83,12 +117,8 @@ export function TopBar({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const toggleDimMode = () => {
-    setDimMode((prev) => {
-      const next = !prev;
-      document.documentElement.style.filter = next ? 'brightness(0.95) contrast(1.03)' : '';
-      return next;
-    });
+  const toggleDarkMode = () => {
+    setDarkMode((prev) => !prev);
   };
 
   const displayRoleLabel =
@@ -181,15 +211,20 @@ export function TopBar({
           </span>
         </button>
 
-        {/* Moon contrast toggle button */}
+        {/* Dark mode toggle button */}
         <button
           type="button"
-          onClick={toggleDimMode}
-          aria-label="Toggle softer screen contrast"
-          title="Toggle softer screen contrast"
-          className="hidden sm:flex w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 items-center justify-center text-slate-700 transition-colors shrink-0 cursor-pointer"
+          onClick={toggleDarkMode}
+          aria-pressed={darkMode}
+          aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="flex w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 items-center justify-center text-slate-700 transition-colors shrink-0 cursor-pointer"
         >
-          {dimMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          {darkMode ? (
+            <Sun className="w-4 h-4 text-amber-400" />
+          ) : (
+            <Moon className="w-4 h-4" />
+          )}
         </button>
 
         {/* Notification bell with red numeric pill badge */}
@@ -244,7 +279,11 @@ export function TopBar({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  onNavigate('admin');
+                  if (activeStaff && onChangePassword) {
+                    setProfileOpen(true);
+                  } else {
+                    onNavigate('admin');
+                  }
                 }}
                 className="w-full flex items-center gap-3.5 px-5 py-3 text-left text-slate-700 hover:bg-slate-50 font-bold transition-colors cursor-pointer"
               >
@@ -327,6 +366,21 @@ export function TopBar({
             </div>
           </div>
         </div>
+      )}
+      {/* User Profile & Change Password Modal */}
+      {profileOpen && activeStaff && onChangePassword && (
+        <UserProfileModal
+          activeStaff={activeStaff}
+          branchName={branchName}
+          authUserEmail={authUserEmail}
+          authHasPasswordProvider={authHasPasswordProvider}
+          onChangePassword={onChangePassword}
+          onSendPasswordReset={onSendPasswordReset}
+          onOpenAdminBackOffice={
+            activeStaff.role === 'Admin' ? () => onNavigate('admin') : undefined
+          }
+          onClose={() => setProfileOpen(false)}
+        />
       )}
     </header>
   );

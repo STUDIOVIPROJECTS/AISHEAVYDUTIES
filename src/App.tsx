@@ -49,6 +49,7 @@ import { DEFAULT_STORE_SETTINGS } from './data/seedData';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { useToastNotifications } from './hooks/useToastNotifications';
 import {
+  changeCurrentUserPassword,
   classifyDatabaseError,
   firebaseConfig,
   provisionStaffAuthAccount,
@@ -1729,6 +1730,58 @@ function PosApp() {
     }
   };
 
+  const handleChangeOwnPassword = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await changeCurrentUserPassword(currentPassword, newPassword);
+      logAudit(
+        'Staff',
+        'Password Changed',
+        `${cashierName} updated their account login password.`
+      );
+      notify('Your login password has been updated.', 'success');
+      return { ok: true };
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        return { ok: false, error: 'Current password is incorrect.' };
+      }
+      if (code === 'auth/weak-password') {
+        return { ok: false, error: 'New password must be at least 6 characters.' };
+      }
+      if (code === 'auth/too-many-requests') {
+        return {
+          ok: false,
+          error: 'Too many attempts. Please wait a minute and try again.',
+        };
+      }
+      if (code === 'auth/requires-recent-login') {
+        return {
+          ok: false,
+          error: 'Please sign out and sign back in, then try changing your password again.',
+        };
+      }
+      if (code === 'auth/network-request-failed') {
+        return {
+          ok: false,
+          error: 'Network error. Check your internet connection and try again.',
+        };
+      }
+      if (code === 'auth/no-password-provider' || code === 'auth/no-current-user') {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Unable to change password right now.',
+        };
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not update password right now.',
+      };
+    }
+  };
+
   const handleRemoveStaff = async (staffId: string) => {
     const target = staff.find((m) => m.id === staffId);
     if (!target) return;
@@ -2146,6 +2199,12 @@ function PosApp() {
         alertCount={lowStockCount}
         activeStaff={activeStaff}
         cloudConnected={Boolean(user)}
+        authUserEmail={user?.email ?? null}
+        authHasPasswordProvider={Boolean(
+          user?.providerData?.some((p) => p.providerId === 'password')
+        )}
+        onChangePassword={handleChangeOwnPassword}
+        onSendPasswordReset={handleSendStaffPasswordReset}
         onConnectCloudSync={() => void handleConnectCloudSync()}
         onOpenHeldCarts={() => setHeldDrawerOpen(true)}
         onOpenMobileNav={() => setMobileNavOpen(true)}

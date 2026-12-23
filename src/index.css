@@ -111,6 +111,337 @@
   }
 }
 
+/* ============================================================
+   Dark Mode Theme (activated by Moon/Sun button via html.dark)
+   ============================================================ */
+html.dark {
+  color-scheme: dark;
+  background-color: #0b1120;
+  color: #f1f5f9;
+}
+
+html.dark body,
+html.dark #root {
+  background-color: #0b1120;
+  color: #f1f5f9;
+}
+
+/* Primary app canvases & panel surfaces */
+html.dark .bg-\[\#F8F9FA\],
+html.dark .bg-\[\#f8f9fa\],
+html.dark .bg-\[\#F3F4F6\],
+html.dark .bg-\[\#f3f4f6\],
+html.dark .bg-\[\#FAF6F0\] {
+  background-color: #0b1120;
+}
+
+html.dark .bg-white,
+html.dark .bg-\[\#FFFFFF\],
+html.dark .bg-\[\#ffffff\],
+html.dark .bg-white\/90,
+html.dark .bg-white\/95 {
+  background-color: #111827;
+}
+
+html.dark .bg-gray-50,
+html.dark .bg-slate-50,
+html.dark .bg-gray-50\/60,
+html.dark .bg-gray-50\/70,
+html.dark .bg-gray-50\/80,
+html.dark .bg-slate-50\/60,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/80,
+html.dark .bg-\[\#F9FAFB\] {
+  background-color: #162032;
+}
+
+html.dark .bg-gray-100,
+html.dark .bg-slate-100,
+html.dark .bg-gray-100\/70,
+html.dark .bg-slate-100\/70 {
+  background-color: #1e293b;
+}
+
+html.dark .bg-gray-200,
+html.dark .bg-slate-200 {
+  background-color: #273449;
+}
+
+html.dark .hover\:bg-gray-50:hover,
+html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-gray-100:hover,
+html.dark .hover\:bg-slate-100:hover {
+  background-color: #1e293b;
+}
+
+html.dark .hover\:bg-gray-200:hover,
+html.dark .hover\:bg-slate-200:hover {
+  background-color: #273449;
+}
+
+/* Keep light avatar circle crisp inside the solid red TopBar account pill */
+html.dark .bg-\[\#E2E8F0\] {
+  background-color: #e2e8f0;
+  color: #0f172a !important;
+}
+
+/* Typography hierarchy */
+html.dark .text-slate-900,
+html.dark .text-gray-900,
+html.dark .text-slate-950,
+html.dark .text-black {
+  color: #f1f5f9;
+}
+
+html.dark .text-slate-800,
+html.dark .text-gray-800 {
+  color: #e2e8f0;
+}
+
+html.dark .text-slate-700,
+html.dark .text-gray-700 {
+  color: #cbd5e1;
+}
+
+html.dark .text-slate-600,
+html.dark .text-gray-600 {
+  color: #94a3b8;
+}
+
+html.dark .text-slate-500,
+html.dark .text-gray-500 {
+  color: #94a3b8;
+}
+
+html.dark .text-slate-400,
+html.dark .text-gray-400 {
+  color: #64748b;
+}
+
+html.dark .hover\:text-slate-900:hover,
+html.dark .hover\:text-gray-900:hover,
+html.dark .hover\:text-slate-800:hover,
+html.dark .hover\:text-slate-700:hover {
+  color: #f8fafc;
+}
+
+/* Keep active inverted slate-900 buttons crisp in dark mode */
+html.dark button.bg-slate-900,
+html.dark a.bg-slate-900 {
+  background-color: #e2e8f0;
+  color: #0f172a;
+}
+
+html.dark button.bg-slate-900:hover,
+html.dark a.bg-slate-900:hover {
+  background-color: #f8fafc;
+}
+
+/* Borders & table dividers */
+html.dark .border-gray-100,
+html.dark .border-slate-100 {
+  border-color: #1f2937;
+}
+
+html.dark .border-gray-200,
+html.dark .border-slate-200 {
+  border-color: #273449;
+}
+
+html.dark .border-gray-300,
+html.dark .border-slate-300 {
+  border-color: #334155;
+}
+
+html.dark .divide-gray-100 > :not(:first-child),
+html.dark .divide-slate-100 > :not(:first-child),
+html.dark .divide-gray-200 > :not(:first-child),
+html.dark .divide-slate-200 > :not(:first-child) {
+  border-color: #273449;
+}
+
+/* Semantic tinted surfaces & status text */
+html.dark .bg-red-50,
+html.dark .bg-red-50\/40,
+html.dark .bg-red-50\/60,
+html.dark .bg-red-50\/70,
+html.dark .bg-red-50\/80,
+html.dark .bg-\[\#FEF2F2\] {
+  background-color: rgba(185, 28, 28, 0.16);
+}
+html.dark .hover\:bg-red-50:hover,
+html.dark .hover\:bg-red-100:hover {
+  background-color: rgba(185, 28, 28, 0.28);
+}
+html.dark .bg-red-100 {
+  background-color: rgba(185, 28, 28, 0.26);
+}
+html.dark .border-red-100,
+html.dark .border-red-200,
+html.dark .border-red-300 {
+  border-color: rgba(248, 113, 113, 0.35);
+}
+html.dark .text-red-700,
+html.dark .text-red-800,
+html.dark .text-red-900 {
+  color: #fca5a5;
+}
+
+html.dark .bg-amber-50,
+html.dark .bg-amber-50\/30,
+html.dark .bg-amber-50\/40,
+html.dark .bg-amber-50\/60,
+html.dark .bg-amber-50\/70,
+html.dark .bg-amber-50\/80 {
+  background-color: rgba(217, 119, 6, 0.16);
+}
+html.dark .hover\:bg-amber-50:hover,
+html.dark .hover\:bg-amber-100:hover {
+  background-color: rgba(217, 119, 6, 0.28);
+}
+html.dark .bg-amber-100 {
+  background-color: rgba(217, 119, 6, 0.25);
+}
+html.dark .border-amber-200,
+html.dark .border-amber-300 {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+html.dark .text-amber-700,
+html.dark .text-amber-800,
+html.dark .text-amber-900 {
+  color: #fcd34d;
+}
+
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/60,
+html.dark .bg-emerald-50\/70,
+html.dark .bg-emerald-50\/80,
+html.dark .bg-green-50,
+html.dark .bg-\[\#ECFDF3\] {
+  background-color: rgba(16, 185, 129, 0.15);
+}
+html.dark .bg-emerald-100,
+html.dark .bg-green-100 {
+  background-color: rgba(16, 185, 129, 0.24);
+}
+html.dark .border-emerald-200,
+html.dark .border-emerald-300,
+html.dark .border-green-200 {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+html.dark .text-emerald-700,
+html.dark .text-emerald-800,
+html.dark .text-emerald-900,
+html.dark .text-green-700,
+html.dark .text-green-800 {
+  color: #6ee7b7;
+}
+
+html.dark .bg-blue-50,
+html.dark .bg-sky-50,
+html.dark .bg-indigo-50 {
+  background-color: rgba(59, 130, 246, 0.16);
+}
+html.dark .border-blue-200,
+html.dark .border-sky-200,
+html.dark .border-indigo-200 {
+  border-color: rgba(96, 165, 250, 0.35);
+}
+html.dark .text-blue-700,
+html.dark .text-blue-800,
+html.dark .text-blue-900,
+html.dark .text-sky-700,
+html.dark .text-indigo-700 {
+  color: #93c5fd;
+}
+
+/* Form controls */
+html.dark input:not([type='checkbox']):not([type='radio']),
+html.dark select,
+html.dark textarea {
+  background-color: #0f172a;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #64748b;
+}
+
+html.dark select option {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+/* Keep the red login page logo card & pill inputs unchanged */
+html.dark [data-keep-light] .bg-white {
+  background-color: #ffffff;
+}
+
+html.dark [data-keep-light] input:not([type='checkbox']):not([type='radio']) {
+  background-color: rgba(255, 255, 255, 0.35);
+  border-color: transparent;
+  color: #3b0a0a;
+}
+
+html.dark [data-keep-light] input:not([type='checkbox']):not([type='radio']):focus {
+  background-color: rgba(255, 255, 255, 0.45);
+}
+
+html.dark [data-keep-light] input::placeholder {
+  color: rgba(59, 10, 10, 0.65);
+}
+
+/* Subtle dark scrollbars */
+html.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+/* Keep receipts looking like crisp white paper even in dark mode preview */
+html.dark #thermal-receipt-print-area,
+html.dark #a4-receipt-print-area {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+html.dark #thermal-receipt-print-area .bg-white,
+html.dark #a4-receipt-print-area .bg-white {
+  background-color: #ffffff;
+}
+
+html.dark #thermal-receipt-print-area .bg-gray-50,
+html.dark #a4-receipt-print-area .bg-gray-50,
+html.dark #a4-receipt-print-area .bg-slate-50 {
+  background-color: #f8fafc;
+}
+
+html.dark #thermal-receipt-print-area .text-slate-900,
+html.dark #thermal-receipt-print-area .text-slate-800,
+html.dark #thermal-receipt-print-area .text-slate-700,
+html.dark #a4-receipt-print-area .text-slate-900,
+html.dark #a4-receipt-print-area .text-slate-800,
+html.dark #a4-receipt-print-area .text-slate-700 {
+  color: #0f172a;
+}
+
+html.dark #thermal-receipt-print-area .text-slate-600,
+html.dark #thermal-receipt-print-area .text-slate-500,
+html.dark #a4-receipt-print-area .text-slate-600,
+html.dark #a4-receipt-print-area .text-slate-500 {
+  color: #475569;
+}
+
+html.dark #thermal-receipt-print-area .border-gray-200,
+html.dark #thermal-receipt-print-area .border-gray-300,
+html.dark #a4-receipt-print-area .border-gray-200,
+html.dark #a4-receipt-print-area .border-gray-300 {
+  border-color: #cbd5e1;
+}
+
 /* Clean 80mm thermal and A4 receipt print rules */
 @media print {
   body:has(#thermal-receipt-print-area) * {

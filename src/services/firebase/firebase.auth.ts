@@ -2,11 +2,13 @@ import { getApps, initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
   initializeAuth,
   inMemoryPersistence,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -14,6 +16,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
   updateProfile,
   type User,
 } from 'firebase/auth';
@@ -129,6 +132,32 @@ export async function provisionStaffAuthAccount(
 
 export async function sendStaffPasswordReset(email: string): Promise<void> {
   await sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function changeCurrentUserPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.email) {
+    const err = new Error('No email/password session is currently signed in.');
+    (err as { code?: string }).code = 'auth/no-current-user';
+    throw err;
+  }
+  const hasPasswordProvider = currentUser.providerData.some(
+    (p) => p.providerId === 'password'
+  );
+  if (!hasPasswordProvider) {
+    const err = new Error(
+      'This session uses Google Sign-In. Change your password in your Google Account settings, or send a reset link to your email.'
+    );
+    (err as { code?: string }).code = 'auth/no-password-provider';
+    throw err;
+  }
+  const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
+  await reauthenticateWithCredential(currentUser, credential);
+  await updatePassword(currentUser, newPassword);
+  await currentUser.getIdToken(true).catch(() => undefined);
 }
 
 export async function resendCurrentUserVerification(): Promise<void> {

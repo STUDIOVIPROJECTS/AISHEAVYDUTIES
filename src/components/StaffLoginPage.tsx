@@ -339,7 +339,10 @@ export function StaffLoginPage({
   };
 
   return (
-    <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 sm:p-6 select-none bg-[linear-gradient(135deg,#DC2626_0%,#DC2626_50%,#991B1B_50%,#7F1D1D_100%)] pb-safe">
+    <div
+      data-keep-light="true"
+      className="min-h-[100dvh] w-full flex items-center justify-center p-4 sm:p-6 select-none bg-[linear-gradient(135deg,#DC2626_0%,#DC2626_50%,#991B1B_50%,#7F1D1D_100%)] pb-safe"
+    >
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="w-full max-w-[380px] flex flex-col items-center"
