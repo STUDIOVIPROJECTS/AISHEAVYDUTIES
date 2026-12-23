@@ -22,6 +22,7 @@ export const APP_CONFIG = {
   expectedProductionProjectId: 'gen-lang-client-0329062218',
   expectedProductionDatabaseId: 'ai-studio-remixremixaishea-c32a3dc7-4600-46cb-b1ac-54c9c5e886ac',
   sharedStoreId: resolveSharedStoreId(),
+  brandLogoUrl: '/assets/aistudio/AIS_Heavy_Dreams_Logo_Transparent_556cbae8.png',
   collectionLimits: {
     products: 200,
     customers: 150,

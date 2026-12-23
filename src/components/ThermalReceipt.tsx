@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../config/app.config';
 import { formatGHS, formatShortDateTime, getTierLabel } from '../lib/pricing';
 import type { ExtendedCompanyProfile, Sale, StoreSettings } from '../types/pos';
 
@@ -8,7 +9,8 @@ interface ThermalReceiptProps {
 }
 
 export function ThermalReceipt({ sale, settings, companyProfile }: ThermalReceiptProps) {
-  const logoSrc = companyProfile?.logoUrl || companyProfile?.logoDataUrl;
+  const logoSrc =
+    companyProfile?.logoUrl || companyProfile?.logoDataUrl || APP_CONFIG.brandLogoUrl;
   return (
     <div
       id="thermal-receipt-print-area"

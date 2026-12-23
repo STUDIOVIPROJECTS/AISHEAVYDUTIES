@@ -14,6 +14,7 @@ import {
   UserCircle2,
   X,
 } from 'lucide-react';
+import { APP_CONFIG } from '../config/app.config';
 import type { AppView, Shift, StaffMember } from '../types/pos';
 
 interface TopBarProps {
@@ -115,12 +116,12 @@ export function TopBar({
         )}
 
         <div className="flex items-center gap-2 min-w-0 shrink">
-          <div
+          <img
+            src={APP_CONFIG.brandLogoUrl}
+            alt="AIS Heavy Dreams Company Limited"
             onClick={handleBrandMarkClick}
-            className="w-7 h-7 rounded-lg bg-[#B91C1C] flex items-center justify-center font-extrabold text-xs text-white tracking-tight shrink-0"
-          >
-            AIS
-          </div>
+            className="w-9 h-9 object-contain shrink-0 select-none"
+          />
           <span className="font-bold text-xs sm:text-sm text-slate-900 truncate max-w-[100px] sm:max-w-[200px] md:max-w-none tracking-tight">
             {branchName}
           </span>

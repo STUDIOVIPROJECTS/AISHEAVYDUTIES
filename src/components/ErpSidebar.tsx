@@ -188,9 +188,11 @@ export function ErpSidebar({
           <aside className="relative w-[272px] max-w-[82vw] bg-white border-r border-gray-200 text-slate-700 flex flex-col h-full shadow-2xl pb-safe">
             <div className="h-14 px-3.5 border-b border-gray-200 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-[#B91C1C] flex items-center justify-center font-extrabold text-xs text-white tracking-tight shrink-0">
-                  AIS
-                </div>
+                <img
+                  src="/assets/aistudio/AIS_Heavy_Dreams_Logo_Transparent_556cbae8.png"
+                  alt="AIS Heavy Dreams Company Limited"
+                  className="w-9 h-9 object-contain shrink-0"
+                />
                 <span className="font-bold text-sm text-slate-900 truncate">
                   Navigation
                 </span>

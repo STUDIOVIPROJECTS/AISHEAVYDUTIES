@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../config/app.config';
 import { formatGHS, formatShortDateTime, getTierLabel } from '../lib/pricing';
 import type { ExtendedCompanyProfile, Sale, StoreSettings } from '../types/pos';
 
@@ -25,17 +26,11 @@ export function A4Receipt({ sale, settings, companyProfile }: A4ReceiptProps) {
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-gray-200">
         <div className="flex items-start gap-3.5">
-          {companyProfile?.logoUrl || companyProfile?.logoDataUrl ? (
-            <img
-              src={companyProfile.logoUrl || companyProfile.logoDataUrl}
-              alt={settings.branchName}
-              className="w-14 h-14 object-contain rounded border border-gray-200 bg-white shrink-0"
-            />
-          ) : (
-            <div className="w-12 h-12 rounded-lg bg-[#B91C1C] text-white font-extrabold text-lg flex items-center justify-center shrink-0 tracking-tight">
-              AIS
-            </div>
-          )}
+          <img
+            src={companyProfile?.logoUrl || companyProfile?.logoDataUrl || APP_CONFIG.brandLogoUrl}
+            alt={settings.branchName}
+            className="w-16 h-16 object-contain rounded bg-white shrink-0"
+          />
           <div className="space-y-0.5">
             <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
               {settings.branchName}

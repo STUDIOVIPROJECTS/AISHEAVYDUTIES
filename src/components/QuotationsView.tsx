@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { APP_CONFIG } from '../config/app.config';
 import {
   calculateGhanaTaxes,
   formatGHS,
@@ -571,13 +572,11 @@ export function QuotationsView({
             <div id="thermal-receipt-print-area" className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs text-slate-800">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 border-b border-gray-300 pb-3">
                 <div className="flex items-start gap-3">
-                  {(companyProfile?.logoUrl || companyProfile?.logoDataUrl) && (
-                    <img
-                      src={companyProfile.logoUrl || companyProfile.logoDataUrl}
-                      alt={settings.branchName}
-                      className="w-12 h-12 object-contain rounded border border-gray-200 bg-white shrink-0"
-                    />
-                  )}
+                  <img
+                    src={companyProfile?.logoUrl || companyProfile?.logoDataUrl || APP_CONFIG.brandLogoUrl}
+                    alt={settings.branchName}
+                    className="w-14 h-14 object-contain rounded bg-white shrink-0"
+                  />
                   <div>
                     <div className="text-base font-bold text-slate-900">{settings.branchName}</div>
                     <div className="text-[11px] text-slate-600">{settings.address}</div>

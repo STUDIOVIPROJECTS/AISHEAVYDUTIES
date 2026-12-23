@@ -736,22 +736,11 @@ export function AdminBackOfficeView({
 
               <div className="flex flex-wrap items-center gap-4">
                 <div className="w-28 h-20 rounded-lg border border-gray-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
-                  {profile.logoUrl || profile.logoDataUrl ? (
-                    <img
-                      src={profile.logoUrl || profile.logoDataUrl}
-                      alt="Store logo preview"
-                      className="max-w-full max-h-full object-contain p-1"
-                    />
-                  ) : (
-                    <div className="text-center">
-                      <div className="inline-flex w-9 h-9 rounded-lg bg-red-600 text-white font-mono font-bold text-sm items-center justify-center">
-                        AIS
-                      </div>
-                      <div className="text-[9px] font-bold tracking-wider uppercase text-slate-500 mt-1">
-                        Heavy Duty
-                      </div>
-                    </div>
-                  )}
+                  <img
+                    src={profile.logoUrl || profile.logoDataUrl || APP_CONFIG.brandLogoUrl}
+                    alt="Store logo preview"
+                    className="max-w-full max-h-full object-contain p-1"
+                  />
                 </div>
 
                 <div className="space-y-1.5">

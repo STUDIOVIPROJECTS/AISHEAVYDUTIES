@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Lock, LockOpen, User } from 'lucide-react';
+import { APP_CONFIG } from '../config/app.config';
 import {
   sendStaffPasswordReset,
   signInWithEmailPassword,
@@ -41,8 +42,6 @@ export function StaffLoginPage({
 }: StaffLoginPageProps) {
   const activeStaffList = staff.filter((m) => m.status === 'active' && !m.archived);
   const [username, setUsername] = useState('');
-  const [selectedId, setSelectedId] = useState<string>('');
-  const [showAccountsMenu, setShowAccountsMenu] = useState(false);
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -67,12 +66,8 @@ export function StaffLoginPage({
   };
 
   const resolveStaffMember = (): StaffMember | undefined => {
-    if (selectedId) {
-      const byId = activeStaffList.find((m) => m.id === selectedId);
-      if (byId) return byId;
-    }
     const q = username.trim().toLowerCase();
-    if (!q) return activeStaffList[0];
+    if (!q) return undefined;
     return activeStaffList.find(
       (m) =>
         m.fullName.toLowerCase() === q ||
@@ -280,7 +275,7 @@ export function StaffLoginPage({
     if (activeStaffList.length === 0 || !localMember) {
       showError(
         cloudConnected
-          ? 'Staff username not found. Click the user icon to pick an account.'
+          ? 'Staff username not found. Enter your Work Email and Password to sign in.'
           : 'Account not cached on this browser yet. Enter your Work Email and Password to sign in.',
         'Account Not Found'
       );
@@ -350,61 +345,39 @@ export function StaffLoginPage({
         className="w-full max-w-[380px] flex flex-col items-center"
         noValidate
       >
-        <h1 className="text-white font-extrabold text-[24px] sm:text-[28px] tracking-[0.06em] uppercase mb-8 sm:mb-9 text-center">
+        <div className="mb-5 w-36 h-36 sm:w-40 sm:h-40 rounded-3xl bg-white shadow-xl p-2 flex items-center justify-center">
+          <img
+            src={APP_CONFIG.brandLogoUrl}
+            alt="AIS Heavy Dreams Company Limited"
+            className="w-full h-full object-contain"
+          />
+        </div>
+
+        <h1 className="text-white font-extrabold text-[22px] sm:text-[26px] tracking-[0.06em] uppercase mb-6 sm:mb-7 text-center">
           USER LOGIN
         </h1>
 
         {/* Work Email / Username Pill with Left Overlapping White Circle */}
-        <div className="relative w-full mb-6 sm:mb-7">
+        <div className="relative w-full mb-5 sm:mb-6">
           <input
             type="text"
             value={username}
             autoComplete="username"
             onChange={(e) => {
               setUsername(e.target.value);
-              setSelectedId('');
               setError('');
             }}
-            onFocus={() => setShowAccountsMenu(false)}
             placeholder="Work Email or Username"
             aria-label="Work Email or Username"
             className="w-full h-[52px] sm:h-[54px] rounded-full bg-white/35 hover:bg-white/40 focus:bg-white/45 pl-[70px] sm:pl-[78px] pr-5 sm:pr-6 text-base sm:text-[15px] font-medium text-[#3B0A0A] placeholder:text-[#3B0A0A]/65 outline-none focus:ring-2 focus:ring-white/60 transition"
           />
 
-          <button
-            type="button"
-            onClick={() => setShowAccountsMenu((open) => !open)}
-            title="Select cached staff account"
-            aria-label="Select cached staff account"
-            className="w-[60px] h-[60px] sm:w-[68px] sm:h-[68px] rounded-full bg-white shadow-md hover:bg-red-50 flex items-center justify-center absolute left-0 top-1/2 -translate-y-1/2 transition cursor-pointer"
+          <div
+            aria-hidden="true"
+            className="w-[60px] h-[60px] sm:w-[68px] sm:h-[68px] rounded-full bg-white shadow-md flex items-center justify-center absolute left-0 top-1/2 -translate-y-1/2 pointer-events-none"
           >
             <User className="w-6 h-6 sm:w-7 sm:h-7 stroke-[1.6] text-[#991B1B]" />
-          </button>
-
-          {showAccountsMenu && (
-            <div className="absolute left-0 right-0 top-[62px] sm:top-[64px] z-20 bg-white rounded-2xl shadow-xl border border-red-100 py-1.5 max-h-56 overflow-y-auto">
-              {activeStaffList.map((member) => (
-                <button
-                  key={member.id}
-                  type="button"
-                  onClick={() => {
-                    setUsername(cloudConnected ? member.fullName : member.email);
-                    setSelectedId(member.id);
-                    setShowAccountsMenu(false);
-                    setError('');
-                  }}
-                  className="w-full min-h-[44px] px-4 py-2.5 text-left hover:bg-red-50 flex items-center justify-between transition cursor-pointer"
-                >
-                  <span className="text-sm font-semibold text-slate-900 truncate">
-                    {member.fullName}
-                  </span>
-                  <span className="text-[11px] font-medium text-red-700 shrink-0 ml-2">
-                    {member.role}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+          </div>
         </div>
 
         {/* Password / Fast PIN Pill with Right Overlapping White Circle */}
