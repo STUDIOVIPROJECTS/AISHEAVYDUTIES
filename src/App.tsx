@@ -69,10 +69,12 @@ import {
   loadActiveViewPreference,
   loadLocalCompanyProfile,
   loadLocalWorkspace,
+  loadPendingCloudSync,
   saveActiveStaffSession,
   saveActiveViewPreference,
   saveLocalCompanyProfile,
   saveLocalWorkspace,
+  savePendingCloudSync,
 } from './lib/localStore';
 import { createPinCredential } from './lib/security';
 import { mergeBackupDataDeterministically } from './services/business';
@@ -190,13 +192,14 @@ function PosApp() {
     signIn: signInWithGoogle,
     signOut: signOutUser,
   } = useCloudSyncContext();
-  // Gate all Firestore listeners and writes on email-verified Firebase Auth sessions
-  const user = rawAuthUser?.emailVerified ? rawAuthUser : null;
+  // Allow any authenticated Firebase Auth session (Email/Password or Google) to sync immediately
+  const user = rawAuthUser;
   const [isSyncing, setIsSyncing] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<
     'idle' | 'connecting' | 'synced' | 'error'
   >('idle');
   const [lastCloudError, setLastCloudError] = useState<DatabaseErrorCategory | null>(null);
+  const [syncReconnectTick, setSyncReconnectTick] = useState(0);
 
   const [activeView, setActiveView] = useState<AppView>(() => resolveInitialAppView());
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -311,12 +314,17 @@ function PosApp() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const discountInputRef = useRef<HTMLInputElement | null>(null);
   const clearTimerRef = useRef<number | null>(null);
-  const hasPendingLocalSyncRef = useRef(false);
+  const hasPendingLocalSyncRef = useRef<boolean>(loadPendingCloudSync());
   const syncInFlightRef = useRef(false);
+
+  const setPendingLocalSync = useCallback((pending: boolean) => {
+    hasPendingLocalSyncRef.current = pending;
+    savePendingCloudSync(pending);
+  }, []);
 
   const flushLocalChangesToCloud = useCallback(
     async (reason: 'reconnect' | 'visibility') => {
-      if (!user || syncInFlightRef.current) return;
+      if (!user || syncInFlightRef.current || !hasPendingLocalSyncRef.current) return;
       syncInFlightRef.current = true;
       setIsSyncing(true);
       try {
@@ -325,7 +333,7 @@ function PosApp() {
           latestLocalRef.current.workspace,
           latestLocalRef.current.companyProfile
         );
-        hasPendingLocalSyncRef.current = false;
+        setPendingLocalSync(false);
         if (res.uploadedCount > 0 || res.profileSynced) {
           notify(
             res.uploadedCount > 0
@@ -338,7 +346,7 @@ function PosApp() {
         }
       } catch (err) {
         console.error('Automatic cloud flush failed:', err);
-        hasPendingLocalSyncRef.current = true;
+        setPendingLocalSync(true);
         if (reason === 'reconnect') {
           notify('Back online — pending sync will retry shortly.', 'warning');
         }
@@ -347,38 +355,47 @@ function PosApp() {
         setIsSyncing(false);
       }
     },
-    [user, sharedStoreId, notify]
+    [user, sharedStoreId, setPendingLocalSync, notify]
   );
 
   const handleOnline = useCallback(() => {
     if (user) {
-      void flushLocalChangesToCloud('reconnect');
+      if (cloudSyncStatus === 'error') {
+        setSyncReconnectTick((tick) => tick + 1);
+      }
+      if (hasPendingLocalSyncRef.current) {
+        void flushLocalChangesToCloud('reconnect');
+      } else {
+        notify('Back online — live cloud sync active.', 'success');
+      }
     } else {
       notify('Back online — sign in with your work email & password to sync cloud records.', 'info');
     }
-  }, [user, flushLocalChangesToCloud, notify]);
+  }, [user, cloudSyncStatus, flushLocalChangesToCloud, notify]);
 
   const handleOffline = useCallback(() => {
-    hasPendingLocalSyncRef.current = true;
-    notify('Offline mode — sales save locally and will auto-sync on reconnect.', 'warning');
+    notify('Offline mode — changes queue locally and will auto-sync on reconnect.', 'warning');
   }, [notify]);
 
   const isOnline = useNetworkStatus(handleOnline, handleOffline);
   void isOnline;
-  void cloudSyncStatus;
   void lastCloudError;
 
-  // Flush any queued offline mutations when tab returns to foreground
+  // Flush queued offline mutations & re-attach interrupted live listeners when tab returns to foreground
   useEffect(() => {
     if (typeof document === 'undefined' || !user) return;
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && hasPendingLocalSyncRef.current) {
+      if (document.visibilityState !== 'visible') return;
+      if (cloudSyncStatus === 'error') {
+        setSyncReconnectTick((tick) => tick + 1);
+      }
+      if (hasPendingLocalSyncRef.current) {
         void flushLocalChangesToCloud('visibility');
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [user, flushLocalChangesToCloud]);
+  }, [user, cloudSyncStatus, flushLocalChangesToCloud]);
 
   // Startup Firestore connectivity probe
   useEffect(() => {
@@ -474,10 +491,12 @@ function PosApp() {
   const runCloudWrite = useCallback(
     async (label: string, fn: () => Promise<unknown>): Promise<boolean> => {
       if (!user) {
-        hasPendingLocalSyncRef.current = true;
-        if (label !== 'audit log') {
+        if (label !== 'staff activity') {
+          setPendingLocalSync(true);
+        }
+        if (label !== 'audit log' && label !== 'staff activity') {
           notify(
-            `Saved on this device only — click Connect Sync to save to Firebase.`,
+            `Saved on this device only — sign in with your work email & password or click Connect Sync to save to Firebase.`,
             'warning',
             {
               title: 'Not Connected to Firebase',
@@ -492,7 +511,9 @@ function PosApp() {
         await fn();
         return true;
       } catch (err) {
-        hasPendingLocalSyncRef.current = true;
+        if (label !== 'staff activity') {
+          setPendingLocalSync(true);
+        }
         const category = classifyDatabaseError(err);
         console.error(`Firestore write failed (${label}):`, category, err);
         if (category === 'permission-denied') {
@@ -535,7 +556,7 @@ function PosApp() {
         return false;
       }
     },
-    [user, notify]
+    [user, setPendingLocalSync, notify]
   );
 
   const syncFromCloud = useCallback(
@@ -623,7 +644,7 @@ function PosApp() {
       if (now - lastErrorToastAt < 8000) return;
       lastErrorToastAt = now;
       if (category === 'permission-denied') {
-        notify('Cloud sync permission denied — verify operator email is verified.', 'error');
+        notify('Cloud sync permission denied — check operator account access.', 'error');
       } else if (category === 'quota-exceeded') {
         notify('Firestore daily quota reached — showing local cache.', 'warning');
       } else if (category === 'config-mismatch') {
@@ -635,30 +656,43 @@ function PosApp() {
 
     const connect = async () => {
       setIsSyncing(true);
+      let firstSnapshotReceived = false;
+      const markSynced = () => {
+        if (cancelled || firstSnapshotReceived) return;
+        firstSnapshotReceived = true;
+        setCloudSyncStatus('synced');
+        setLastCloudError(null);
+      };
       try {
         await ensureStoreRootExists(sharedStoreId);
         if (cancelled) return;
-        // Non-destructively upload any local records not yet in Firestore before live sync takes over
-        const syncRes = await syncWorkspaceToFirestore(
-          sharedStoreId,
-          latestLocalRef.current.workspace,
-          latestLocalRef.current.companyProfile
-        );
-        if (cancelled) return;
-        if (syncRes.uploadedCount > 0 || syncRes.profileSynced) {
-          notify(
-            syncRes.uploadedCount > 0
-              ? `Synced ${syncRes.uploadedCount} local record(s) to the cloud database.`
-              : 'Synced company profile to the cloud database.',
-            'success'
+        // Only upload local records when this device actually has queued offline/disconnected edits;
+        // fresh browsers and clean devices subscribe directly so Firestore stays the single source of truth.
+        if (hasPendingLocalSyncRef.current) {
+          const syncRes = await syncWorkspaceToFirestore(
+            sharedStoreId,
+            latestLocalRef.current.workspace,
+            latestLocalRef.current.companyProfile
           );
+          if (cancelled) return;
+          setPendingLocalSync(false);
+          if (syncRes.uploadedCount > 0 || syncRes.profileSynced) {
+            notify(
+              syncRes.uploadedCount > 0
+                ? `Synced ${syncRes.uploadedCount} pending local record(s) to the cloud database.`
+                : 'Synced company profile to the cloud database.',
+              'success'
+            );
+          }
         }
         unsubscribe = subscribeToStore(sharedStoreId, {
           onSettings: (next) => {
+            markSynced();
             setSettings(next);
             setTaxMode(next.taxMode);
           },
           onCompanyProfile: (cloudProfile) => {
+            markSynced();
             setCompanyProfile((prev) => {
               const merged = { ...prev, ...cloudProfile };
               saveLocalCompanyProfile(merged);
@@ -666,52 +700,59 @@ function PosApp() {
             });
           },
           onProducts: (items, truncated) => {
+            markSynced();
             updateTruncated('products', truncated);
             setProducts(items);
           },
           onCustomers: (items, truncated) => {
+            markSynced();
             updateTruncated('customers', truncated);
             setCustomers(items.length ? items : [CLEAN_WALKIN_CUSTOMER]);
           },
           onHeldCarts: (items) => {
+            markSynced();
             setHeldCarts(items);
           },
           onShifts: (items, truncated) => {
+            markSynced();
             updateTruncated('shifts', truncated);
             setShifts(items);
           },
           onSales: (items, truncated) => {
+            markSynced();
             updateTruncated('sales', truncated);
             setSales(items);
           },
           onQuotations: (items, truncated) => {
+            markSynced();
             updateTruncated('quotations', truncated);
             setQuotations(items);
           },
           onExpenses: (items, truncated) => {
+            markSynced();
             updateTruncated('expenses', truncated);
             setExpenses(items);
           },
           onServices: (items) => {
+            markSynced();
             setServices(items);
           },
           onStaff: (items) => {
+            markSynced();
             setStaff(items.length ? items : [CLEAN_ADMIN_STAFF]);
           },
           onAuditLogs: (items, truncated) => {
+            markSynced();
             updateTruncated('auditLogs', truncated);
             setAuditLogs(items);
           },
           onCustomerTransactions: (items, truncated) => {
+            markSynced();
             updateTruncated('customerTransactions', truncated);
             setCustomerTransactions(items);
           },
           onError: handleSyncError,
         });
-        if (!cancelled) {
-          setCloudSyncStatus('synced');
-          setLastCloudError(null);
-        }
       } catch (err) {
         handleSyncError(err, `stores/${sharedStoreId}`);
       } finally {
@@ -725,7 +766,7 @@ function PosApp() {
       cancelled = true;
       if (unsubscribe) unsubscribe();
     };
-  }, [authReady, user, sharedStoreId, notify]);
+  }, [authReady, user, sharedStoreId, syncReconnectTick, setPendingLocalSync, notify]);
 
   const activeShift = useMemo(
     () => shifts.find((s) => s.status === 'open') ?? null,
@@ -1744,6 +1785,7 @@ function PosApp() {
           latestLocalRef.current.workspace,
           latestLocalRef.current.companyProfile
         );
+        setPendingLocalSync(false);
         await syncFromCloud(sharedStoreId, cashierName);
         notify(
           res.uploadedCount > 0 || res.profileSynced
@@ -1940,7 +1982,7 @@ function PosApp() {
     setCustomerTransactions([]);
     setCart([]);
     setDiscountValue(0);
-    hasPendingLocalSyncRef.current = false;
+    setPendingLocalSync(false);
 
     if (cloudDeletedCount !== null) {
       notify(

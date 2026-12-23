@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Lock, LockOpen, MailCheck, RefreshCw, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, LockOpen, User } from 'lucide-react';
 import {
-  reloadCurrentUser,
-  resendCurrentUserVerification,
   sendStaffPasswordReset,
   signInWithEmailPassword,
   signOutUser,
@@ -49,9 +47,6 @@ export function StaffLoginPage({
   const [showPin, setShowPin] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResettingPassword, setIsResettingPassword] = useState(false);
-  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(
-    null
-  );
   const [attempts, setAttempts] = useState<Record<string, PinAttemptState>>({});
   const [error, setError] = useState('');
 
@@ -137,7 +132,6 @@ export function StaffLoginPage({
       return;
     }
 
-    setPendingVerificationEmail(null);
     setError('');
     setPin('');
     onLoginSuccess(matched);
@@ -154,6 +148,14 @@ export function StaffLoginPage({
       return {
         title: 'Invalid Credentials',
         message: 'Incorrect email or password. Check your details or use Forgot password.',
+      };
+    }
+    if (code === 'auth/unauthorized-domain') {
+      const currentHost =
+        typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return {
+        title: 'Domain Not Authorized',
+        message: `Add "${currentHost}" in Firebase Console → Authentication → Settings → Authorized domains, then sign in again.`,
       };
     }
     if (code === 'auth/operation-not-allowed') {
@@ -255,11 +257,6 @@ export function StaffLoginPage({
       setIsVerifying(true);
       try {
         const authUser = await signInWithEmailPassword(rawIdentifier, pin);
-        if (!authUser.emailVerified) {
-          setPendingVerificationEmail(authUser.email || rawIdentifier);
-          setPin('');
-          return;
-        }
         setAttempts((prev) => {
           const next = { ...prev };
           delete next[attemptKey];
@@ -323,52 +320,6 @@ export function StaffLoginPage({
     }
   };
 
-  const handleRefreshVerification = async () => {
-    setIsVerifying(true);
-    try {
-      const reloaded = await reloadCurrentUser();
-      if (reloaded && reloaded.emailVerified) {
-        await completeVerifiedEmailLogin(reloaded, pendingVerificationEmail || '');
-      } else {
-        showInfo(
-          'Email not verified yet. Open the verification link in your inbox, then click Refresh & Continue.',
-          'Waiting for Verification'
-        );
-      }
-    } catch (err) {
-      showError(
-        err instanceof Error ? err.message : 'Could not check verification status.'
-      );
-    } finally {
-      setIsVerifying(false);
-    }
-  };
-
-  const handleResendVerification = async () => {
-    setIsVerifying(true);
-    try {
-      await resendCurrentUserVerification();
-      if (onNotify) {
-        onNotify(
-          `Verification email re-sent to ${pendingVerificationEmail ?? 'your inbox'}.`,
-          'success'
-        );
-      }
-    } catch (err) {
-      showError(
-        err instanceof Error ? err.message : 'Wait a moment before resending the email.'
-      );
-    } finally {
-      setIsVerifying(false);
-    }
-  };
-
-  const handleCancelVerification = async () => {
-    await signOutUser().catch(() => undefined);
-    setPendingVerificationEmail(null);
-    setError('');
-  };
-
   const handleForgotPassword = async () => {
     const email = username.trim();
     if (!email.includes('@')) {
@@ -391,55 +342,6 @@ export function StaffLoginPage({
       setIsResettingPassword(false);
     }
   };
-
-  if (pendingVerificationEmail) {
-    return (
-      <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 sm:p-6 select-none bg-[linear-gradient(135deg,#DC2626_0%,#DC2626_50%,#991B1B_50%,#7F1D1D_100%)] pb-safe">
-        <div className="w-full max-w-[400px] rounded-3xl bg-white p-6 sm:p-7 shadow-2xl text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-full bg-red-50 flex items-center justify-center text-[#991B1B]">
-            <MailCheck className="w-7 h-7" />
-          </div>
-          <div className="space-y-1.5">
-            <h1 className="text-lg font-extrabold text-slate-900">
-              Verify Your Work Email
-            </h1>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              We sent a verification link to{' '}
-              <strong className="text-slate-900">{pendingVerificationEmail}</strong>.
-              Click the link in your inbox, then tap Continue below to sync your workspace.
-            </p>
-          </div>
-          <div className="space-y-2.5 pt-1">
-            <button
-              type="button"
-              disabled={isVerifying}
-              onClick={() => void handleRefreshVerification()}
-              className="w-full h-11 rounded-full bg-[#991B1B] hover:bg-[#7F1D1D] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-70"
-            >
-              <RefreshCw className={`w-4 h-4 ${isVerifying ? 'animate-spin' : ''}`} />
-              <span>{isVerifying ? 'Checking...' : "I've Verified — Continue"}</span>
-            </button>
-            <button
-              type="button"
-              disabled={isVerifying}
-              onClick={() => void handleResendVerification()}
-              className="w-full h-10 rounded-full border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-70"
-            >
-              Resend Verification Email
-            </button>
-            <button
-              type="button"
-              disabled={isVerifying}
-              onClick={() => void handleCancelVerification()}
-              className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
-            >
-              Back to Login
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 sm:p-6 select-none bg-[linear-gradient(135deg,#DC2626_0%,#DC2626_50%,#991B1B_50%,#7F1D1D_100%)] pb-safe">

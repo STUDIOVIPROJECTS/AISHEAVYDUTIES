@@ -4,6 +4,7 @@ import {
   Ban,
   Bell,
   Building2,
+  Copy,
   Download,
   FileText,
   Landmark,
@@ -1287,6 +1288,50 @@ export function AdminBackOfficeView({
                 Authorized Domains Settings
               </a>
             </div>
+
+            {typeof window !== 'undefined' && (
+              <div className="pt-2 border-t border-rose-200/70 space-y-2">
+                <div className="text-[11px] font-semibold text-slate-800">
+                  Access From Other Devices &amp; Browsers
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = window.location.origin;
+                      void navigator.clipboard?.writeText(url).then(
+                        () => onNotify?.(`Copied app link: ${url}`, 'success'),
+                        () => onNotify?.(`Share this link: ${url}`, 'info')
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-red-600" />
+                    Copy App Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const host = window.location.hostname;
+                      void navigator.clipboard?.writeText(host).then(
+                        () => onNotify?.(`Copied domain: ${host}`, 'success'),
+                        () => onNotify?.(`Domain: ${host}`, 'info')
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-slate-500" />
+                    Copy Domain ({window.location.hostname})
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-600 leading-relaxed">
+                  For staff to sign in from any device, enable <strong>Email/Password</strong> in Firebase Authentication → Sign-in method and add your live domain under Authorized Domains. When hosting externally (e.g. Vercel), set{' '}
+                  <code className="font-mono bg-white px-1 py-0.5 rounded border border-rose-200 text-slate-800">
+                    VITE_FIREBASE_DATABASE_ID={firestoreDatabaseId}
+                  </code>.
+                </p>
+              </div>
+            )}
           </section>
 
           {/* Save System Settings (Bottom Right) */}

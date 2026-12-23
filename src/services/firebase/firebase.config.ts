@@ -105,7 +105,12 @@ export function resolveFirebaseConfig(
           storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
           messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
           appId: env.VITE_FIREBASE_APP_ID,
-          firestoreDatabaseId: env.VITE_FIREBASE_DATABASE_ID || '(default)',
+          firestoreDatabaseId:
+            env.VITE_FIREBASE_DATABASE_ID?.trim() ||
+            (!env.VITE_FIREBASE_PROJECT_ID?.trim() ||
+            env.VITE_FIREBASE_PROJECT_ID.trim() === baseAppletConfig.projectId
+              ? baseAppletConfig.firestoreDatabaseId
+              : '(default)'),
           measurementId: env.VITE_FIREBASE_MEASUREMENT_ID,
         }
       : baseAppletConfig;

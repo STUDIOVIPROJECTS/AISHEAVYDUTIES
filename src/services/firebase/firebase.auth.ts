@@ -59,9 +59,7 @@ export async function signInWithEmailPassword(
     await setPersistence(auth, browserLocalPersistence).catch(() => undefined);
   }
   const result = await signInWithEmailAndPassword(auth, email.trim(), password);
-  if (result.user.emailVerified) {
-    await result.user.getIdToken(true).catch(() => undefined);
-  }
+  await result.user.getIdToken(true).catch(() => undefined);
   return result.user;
 }
 
@@ -93,20 +91,11 @@ export async function provisionStaffAuthAccount(
         displayName: displayName.trim().slice(0, 120),
       }).catch(() => undefined);
     }
-    let verificationSent = false;
-    try {
-      await sendEmailVerification(cred.user);
-      verificationSent = true;
-    } catch {
-      verificationSent = false;
-    }
     return {
       status: 'created',
       uid: cred.user.uid,
-      verificationSent,
-      message: verificationSent
-        ? `Login account created and verification email sent to ${email.trim()}.`
-        : `Login account created for ${email.trim()}, but the verification email could not be sent automatically.`,
+      verificationSent: false,
+      message: `Login account created for ${email.trim()}. They can sign in on any browser right away with their email and password.`,
     };
   } catch (err) {
     const code = (err as { code?: string })?.code ?? '';

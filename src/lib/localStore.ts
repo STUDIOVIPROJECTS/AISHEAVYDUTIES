@@ -19,6 +19,7 @@ export const LOCAL_WORKSPACE_SCHEMA_VERSION = 1;
 export const PROFILE_STORAGE_KEY = 'ais-company-profile-v1';
 export const ACTIVE_STAFF_STORAGE_KEY = 'ais-active-staff-id';
 export const ACTIVE_VIEW_STORAGE_KEY = 'ais-active-view-v1';
+export const PENDING_SYNC_STORAGE_KEY = 'ais-pending-cloud-sync-v1';
 
 export const CLEAN_WALKIN_CUSTOMER: Customer = {
   id: 'cust-walkin',
@@ -243,6 +244,7 @@ export function clearLocalWorkspace(
   if (!storage) return;
   try {
     storage.removeItem(LOCAL_WORKSPACE_KEY);
+    storage.removeItem(PENDING_SYNC_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -330,3 +332,33 @@ export function clearActiveViewPreference(
   }
 }
 
+export function loadPendingCloudSync(
+  storage: Pick<Storage, 'getItem'> | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : undefined
+): boolean {
+  if (!storage) return false;
+  try {
+    return storage.getItem(PENDING_SYNC_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function savePendingCloudSync(
+  pending: boolean,
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : undefined
+): void {
+  if (!storage) return;
+  try {
+    if (pending) {
+      storage.setItem(PENDING_SYNC_STORAGE_KEY, '1');
+    } else {
+      storage.removeItem(PENDING_SYNC_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}

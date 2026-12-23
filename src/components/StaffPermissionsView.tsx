@@ -599,7 +599,7 @@ export function StaffPermissionsView({
                     className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B6B3A]"
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Use a real inbox — receives a verification link for new-browser login.
+                    Staff use this email and password to sign in directly on any browser or device.
                   </p>
                 </div>
                 <div>

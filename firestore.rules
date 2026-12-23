@@ -36,11 +36,11 @@ service cloud.firestore {
     }
 
     function isStoreOwner(storeId) {
-      return isVerified() && (request.auth.uid == storeId || isAdmin());
+      return (isSignedIn() && request.auth.uid == storeId) || isAdmin();
     }
 
     function isSharedOperator(storeId) {
-      return isVerified() && (storeId == 'main-branch' || isStoreOwner(storeId));
+      return isSignedIn() && (storeId == 'main-branch' || isStoreOwner(storeId));
     }
 
     function isValidStoreSettings(data, storeId) {
