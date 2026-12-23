@@ -106,6 +106,7 @@ import {
   completeSaleAtomic,
   createShiftInFirestore,
   deleteExpenseInFirestore,
+  deleteProductInFirestore,
   deleteQuotationInFirestore,
   ensureStoreRootExists,
   exportFullStoreData,
@@ -1351,13 +1352,19 @@ function PosApp() {
 
   // Inventory & Back Office handlers
   const handleSaveProduct = async (product: SparePart, isNew: boolean) => {
+    const previous = isNew ? undefined : products.find((p) => p.id === product.id);
     setProducts((prev) =>
       isNew ? [product, ...prev] : prev.map((p) => (p.id === product.id ? product : p))
     );
+    const shortName = product.name.slice(0, 100);
+    const stockNote =
+      previous && previous.stockPieces !== product.stockPieces
+        ? `Stock: ${previous.stockPieces} -> ${product.stockPieces} ${product.unitLabel}s, Batch ${product.batchNumber}`
+        : `Stock: ${product.stockPieces} ${product.unitLabel}s, Batch ${product.batchNumber}`;
     logAudit(
       'Inventory',
       isNew ? 'Part Created' : 'Part Updated',
-      `${product.sku} — ${product.name} (Stock: ${product.stockPieces} ${product.unitLabel}s).`
+      `${product.sku} — ${shortName} (${stockNote}).`
     );
     notify(isNew ? `Added ${product.sku}.` : `Updated ${product.sku}.`, 'success');
     await runCloudWrite('spare part', () => upsertProduct(sharedStoreId, product, isNew));
@@ -1372,13 +1379,65 @@ function PosApp() {
       batchNumber: newBatch ?? target.batchNumber,
     };
     setProducts((prev) => prev.map((p) => (p.id === productId ? updated : p)));
+    const shortName = target.name.slice(0, 100);
     logAudit(
       'Inventory',
       'Batch Restocked',
-      `Added +${addPieces} ${target.unitLabel}s to ${target.sku} (Batch ${updated.batchNumber}).`
+      `Added +${addPieces} ${target.unitLabel}s to ${target.sku} — ${shortName} (Batch ${updated.batchNumber}, ${target.stockPieces} -> ${updated.stockPieces}).`
     );
     notify(`Restocked ${target.sku} (+${addPieces} ${target.unitLabel}s).`, 'success');
     await runCloudWrite('stock restock', () => upsertProduct(sharedStoreId, updated, false));
+  };
+
+  const handleDeleteProduct = async (productId: string): Promise<boolean> => {
+    if (activeStaff?.role !== 'Admin') {
+      notify('Only Admin accounts can delete products from inventory.', 'error', {
+        title: 'Admin Required',
+      });
+      return false;
+    }
+    const target = products.find((p) => p.id === productId);
+    if (!target) return false;
+
+    if (user) {
+      try {
+        await deleteProductInFirestore(sharedStoreId, productId);
+      } catch (err) {
+        const category = classifyDatabaseError(err);
+        console.error('Firestore write failed (delete product):', category, err);
+        if (category === 'permission-denied') {
+          notify(
+            'Permanent product deletion from Firebase requires the Admin account (2026appmail@gmail.com).',
+            'error',
+            { title: 'Admin Permission Required', durationMs: 7000 }
+          );
+        } else if (category === 'quota-exceeded') {
+          notify(
+            'Firestore daily quota reached — product was not deleted.',
+            'warning',
+            { title: 'Database Quota Reached' }
+          );
+        } else {
+          notify(
+            'Could not delete product from Firebase right now. Please check your connection and retry.',
+            'error',
+            { title: 'Delete Failed' }
+          );
+        }
+        return false;
+      }
+    }
+
+    setProducts((prev) => prev.filter((p) => p.id !== productId));
+    setCart((prev) => prev.filter((item) => item.productId !== productId));
+    logAudit(
+      'Inventory',
+      'Part Deleted',
+      `Permanently deleted ${target.sku} — ${target.name} (Stock was ${target.stockPieces} ${target.unitLabel}s).`,
+      'critical'
+    );
+    notify(`Permanently deleted ${target.sku} from inventory.`, 'info');
+    return true;
   };
 
   const handleSaveCustomer = async (customer: Customer, isNew: boolean) => {
@@ -2170,8 +2229,11 @@ function PosApp() {
           {activeView === 'inventory' && (
             <InventoryView
               products={products}
+              auditLogs={auditLogs}
+              canDeleteProducts={activeStaff.role === 'Admin'}
               onSaveProduct={(p, isNew) => void handleSaveProduct(p, isNew)}
               onQuickRestock={(id, qty, batch) => void handleQuickRestock(id, qty, batch)}
+              onDeleteProduct={handleDeleteProduct}
               onNotify={notify}
             />
           )}

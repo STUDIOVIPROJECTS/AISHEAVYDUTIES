@@ -52,11 +52,11 @@ import {
   stripUndefinedFields,
 } from './base.repository';
 
-// Concrete repositories (hard delete is disabled on all business & financial records)
+// Concrete repositories (hard delete is disabled except on Admin-only product removal and ephemeral heldCarts)
 export const productRepository = new BaseFirestoreSubcollectionRepository<SparePart>(
   'products',
   APP_CONFIG.collectionLimits.products,
-  false
+  true
 );
 export const customerRepository = new BaseFirestoreSubcollectionRepository<Customer>(
   'customers',

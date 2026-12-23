@@ -249,6 +249,10 @@ export class ProductService {
     }
     return normalized;
   }
+
+  async deleteProduct(storeId: string, productId: string): Promise<void> {
+    await this.repo.remove(storeId, productId);
+  }
 }
 
 export class QuotationService {

@@ -148,6 +148,13 @@ export async function upsertProduct(
   await productService.saveProduct(storeId, product, isNew);
 }
 
+export async function deleteProductInFirestore(
+  storeId: string,
+  productId: string
+): Promise<void> {
+  await productService.deleteProduct(storeId, productId);
+}
+
 export async function upsertCustomer(
   storeId: string,
   customer: Customer,

@@ -1,20 +1,142 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
+  Download,
+  History,
   PackagePlus,
   Plus,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
-import { formatGHS, generateSafeId, isExpiringSoon } from '../lib/pricing';
-import type { SparePart } from '../types/pos';
+import { formatGHS, formatShortDateTime, generateSafeId, isExpiringSoon } from '../lib/pricing';
+import type { AuditEntry, SparePart } from '../types/pos';
 import type { NotifyFn } from './ToastContainer';
 
 interface InventoryViewProps {
   products: SparePart[];
+  auditLogs?: AuditEntry[];
+  canDeleteProducts?: boolean;
   onSaveProduct: (product: SparePart, isNew: boolean) => void;
   onQuickRestock: (productId: string, addPieces: number, newBatch?: string) => void;
+  onDeleteProduct?: (productId: string) => Promise<boolean> | boolean | void;
   onNotify?: NotifyFn;
+}
+
+type InventoryTab = 'stock' | 'history';
+type HistoryFilter = 'restocks' | 'all';
+
+interface RestockHistoryRow {
+  id: string;
+  timestamp: string;
+  action: string;
+  isRestock: boolean;
+  sku: string;
+  name: string;
+  qtyAdded: number | null;
+  unitLabel: string;
+  batchNumber: string;
+  stockBefore: number | null;
+  stockAfter: number | null;
+  actor: string;
+  role: string;
+  details: string;
+  isDeletedProduct: boolean;
+}
+
+function escapeCsvCell(value: string | number | null): string {
+  const str = String(value ?? '');
+  return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
+function parseInventoryAuditEntry(
+  entry: AuditEntry,
+  productBySku: Map<string, SparePart>
+): RestockHistoryRow {
+  const details = entry.details || '';
+  const isRestock = entry.action === 'Batch Restocked';
+  let sku = '—';
+  let name = '';
+  let qtyAdded: number | null = null;
+  let unitLabel = 'Pcs';
+  let batchNumber = '—';
+  let stockBefore: number | null = null;
+  let stockAfter: number | null = null;
+
+  if (isRestock) {
+    // Matches both legacy ("Added +12 Pcs to FLT-001 (Batch B-01).")
+    // and enriched ("Added +12 Pcs to FLT-001 — Oil Filter (Batch B-01, 10 -> 22).")
+    const m = details.match(
+      /^Added\s+\+(\d+)\s+(.+?)\s+to\s+([^\s—]+)(?:\s+—\s+(.+?))?\s+\(Batch\s+([^,)]+?)(?:,\s*(\d+)\s*->\s*(\d+))?\)\.?$/i
+    );
+    if (m) {
+      qtyAdded = parseInt(m[1], 10);
+      unitLabel = m[2].trim();
+      sku = m[3].trim();
+      name = (m[4] ?? '').trim();
+      batchNumber = m[5].trim();
+      if (m[6] !== undefined && m[7] !== undefined) {
+        stockBefore = parseInt(m[6], 10);
+        stockAfter = parseInt(m[7], 10);
+      }
+    }
+  } else {
+    const cleaned = details.replace(/^Permanently deleted\s+/i, '');
+    const titleMatch = cleaned.match(/^([^\s—]+)\s+—\s+(.+?)\s+\(/);
+    if (titleMatch) {
+      sku = titleMatch[1].trim();
+      name = titleMatch[2].trim();
+    }
+    const deltaMatch = details.match(/Stock:\s*(\d+)\s*->\s*(\d+)/i);
+    if (deltaMatch) {
+      stockBefore = parseInt(deltaMatch[1], 10);
+      stockAfter = parseInt(deltaMatch[2], 10);
+      if (stockAfter > stockBefore) {
+        qtyAdded = stockAfter - stockBefore;
+      }
+    } else {
+      const singleMatch = details.match(/Stock(?:\s+was)?:\s*(\d+)/i) ?? details.match(/Stock was\s+(\d+)/i);
+      if (singleMatch) {
+        const val = parseInt(singleMatch[1], 10);
+        if (entry.action === 'Part Created') {
+          stockBefore = 0;
+          stockAfter = val;
+          qtyAdded = val > 0 ? val : null;
+        } else if (entry.action === 'Part Deleted') {
+          stockBefore = val;
+          stockAfter = 0;
+        } else {
+          stockAfter = val;
+        }
+      }
+    }
+    const batchMatch = details.match(/Batch\s+([^,)]+)/i);
+    if (batchMatch) {
+      batchNumber = batchMatch[1].trim();
+    }
+  }
+
+  const livePart = sku !== '—' ? productBySku.get(sku.toUpperCase()) : undefined;
+  if (!name && livePart) name = livePart.name;
+  if (unitLabel === 'Pcs' && livePart?.unitLabel) unitLabel = `${livePart.unitLabel}s`;
+
+  return {
+    id: entry.id,
+    timestamp: entry.timestamp,
+    action: entry.action,
+    isRestock,
+    sku,
+    name: name || (sku !== '—' ? sku : entry.details),
+    qtyAdded,
+    unitLabel,
+    batchNumber,
+    stockBefore,
+    stockAfter,
+    actor: entry.actor,
+    role: entry.role,
+    details,
+    isDeletedProduct: sku !== '—' && !livePart,
+  };
 }
 
 type StockFilter = 'all' | 'low' | 'out' | 'expiring';
@@ -43,15 +165,22 @@ const EMPTY_PART: Omit<SparePart, 'id'> = {
 
 export function InventoryView({
   products,
+  auditLogs = [],
+  canDeleteProducts = false,
   onSaveProduct,
   onQuickRestock,
+  onDeleteProduct,
   onNotify,
 }: InventoryViewProps) {
+  const [activeTab, setActiveTab] = useState<InventoryTab>('stock');
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [sortBy, setSortBy] = useState<'name' | 'stock' | 'price'>('stock');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('restocks');
 
   const [restockTarget, setRestockTarget] = useState<SparePart | null>(null);
   const [restockQty, setRestockQty] = useState('12');
@@ -60,6 +189,9 @@ export function InventoryView({
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formState, setFormState] = useState<Omit<SparePart, 'id'>>(EMPTY_PART);
+
+  const [deleteTarget, setDeleteTarget] = useState<SparePart | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const categories = useMemo(() => {
     const cats = Array.from(new Set(products.map((p) => p.category))).sort();
@@ -151,6 +283,110 @@ export function InventoryView({
   }, [filtered]);
   const isFilteredView = filtered.length !== products.length;
 
+  const productBySku = useMemo(() => {
+    const map = new Map<string, SparePart>();
+    for (const p of products) {
+      map.set(p.sku.toUpperCase(), p);
+    }
+    return map;
+  }, [products]);
+
+  const inventoryHistoryRows = useMemo<RestockHistoryRow[]>(() => {
+    return auditLogs
+      .filter((entry) => entry.module === 'Inventory')
+      .map((entry) => parseInventoryAuditEntry(entry, productBySku))
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }, [auditLogs, productBySku]);
+
+  const restockOnlyRows = useMemo(
+    () => inventoryHistoryRows.filter((row) => row.isRestock),
+    [inventoryHistoryRows]
+  );
+
+  const restockStats = useMemo(() => {
+    let totalUnits = 0;
+    const skuSet = new Set<string>();
+    for (const row of restockOnlyRows) {
+      if (row.qtyAdded) totalUnits += row.qtyAdded;
+      if (row.sku !== '—') skuSet.add(row.sku.toUpperCase());
+    }
+    return {
+      totalEvents: restockOnlyRows.length,
+      totalUnits,
+      uniqueSkus: skuSet.size,
+      latest: restockOnlyRows[0] ?? null,
+    };
+  }, [restockOnlyRows]);
+
+  const filteredHistoryRows = useMemo(() => {
+    const base = historyFilter === 'restocks' ? restockOnlyRows : inventoryHistoryRows;
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (row) =>
+        row.sku.toLowerCase().includes(q) ||
+        row.name.toLowerCase().includes(q) ||
+        row.batchNumber.toLowerCase().includes(q) ||
+        row.actor.toLowerCase().includes(q) ||
+        row.action.toLowerCase().includes(q) ||
+        row.details.toLowerCase().includes(q)
+    );
+  }, [historyFilter, restockOnlyRows, inventoryHistoryRows, historySearch]);
+
+  const exportHistoryCsv = () => {
+    const headers = [
+      'Date & Time',
+      'Action',
+      'SKU',
+      'Spare Part',
+      'Qty Added',
+      'Unit',
+      'Stock Before',
+      'Stock After',
+      'Batch / Lot #',
+      'Recorded By',
+      'Role',
+      'Details',
+    ];
+    const lines = [
+      headers.map(escapeCsvCell).join(','),
+      ...filteredHistoryRows.map((row) =>
+        [
+          formatShortDateTime(row.timestamp),
+          row.action,
+          row.sku,
+          row.name,
+          row.qtyAdded ?? '',
+          row.qtyAdded !== null ? row.unitLabel : '',
+          row.stockBefore ?? '',
+          row.stockAfter ?? '',
+          row.batchNumber === '—' ? '' : row.batchNumber,
+          row.actor,
+          row.role,
+          row.details,
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `restock-history-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    onNotify?.(`Exported ${filteredHistoryRows.length} history row(s) to CSV.`, 'success');
+  };
+
+  const openSkuHistory = (sku: string) => {
+    setHistoryFilter('all');
+    setHistorySearch(sku);
+    setActiveTab('history');
+  };
+
   const toggleSort = (col: 'name' | 'stock' | 'price') => {
     if (sortBy === col) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     else {
@@ -229,6 +465,20 @@ export function InventoryView({
     setRestockTarget(null);
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || !onDeleteProduct || !canDeleteProducts || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      const res = await onDeleteProduct(deleteTarget.id);
+      if (res !== false) {
+        setDeleteTarget(null);
+        setEditModalOpen(false);
+      }
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-0 p-3 sm:p-4 gap-3 bg-[#F3F4F6] overflow-hidden">
       {/* Header Row */}
@@ -238,19 +488,48 @@ export function InventoryView({
             Spare Part Inventory &amp; Batch Ledger
           </h1>
           <p className="text-xs text-slate-500">
-            Track piece stock counts, batch/lot numbers, bin locations, and low-stock reorder thresholds.
+            Track piece stock counts, batch/lot numbers, bin locations, restock history, and low-stock thresholds.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Add Spare Part
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1 bg-white p-0.5 rounded border border-gray-300">
+            <button
+              type="button"
+              onClick={() => setActiveTab('stock')}
+              className={`px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                activeTab === 'stock'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-gray-100'
+              }`}
+            >
+              Stock Ledger ({products.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('history')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                activeTab === 'history'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-gray-100'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              Restock History ({restockStats.totalEvents})
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Spare Part
+          </button>
+        </div>
       </div>
 
+      {activeTab === 'stock' ? (
+        <>
       {/* Stock Totals & Profit KPI Strip */}
       <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         <div className="bg-white border border-gray-200 rounded px-3.5 py-2.5">
@@ -502,11 +781,31 @@ export function InventoryView({
                           </button>
                           <button
                             type="button"
+                            onClick={() => openSkuHistory(part.sku)}
+                            title={`View restock history for ${part.sku}`}
+                            aria-label={`View restock history for ${part.sku}`}
+                            className="inline-flex items-center justify-center p-1.5 rounded border border-gray-300 bg-white hover:bg-gray-100 text-slate-600 hover:text-slate-900 cursor-pointer"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => openEditModal(part)}
                             className="px-2 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 text-slate-700 text-[11px] font-medium cursor-pointer"
                           >
                             Edit
                           </button>
+                          {canDeleteProducts && onDeleteProduct && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(part)}
+                              title={`Permanently delete ${part.sku}`}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 bg-white hover:bg-red-50 text-red-700 text-[11px] font-medium cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Delete
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -517,6 +816,243 @@ export function InventoryView({
           </table>
         </div>
       </div>
+        </>
+      ) : (
+        <>
+          {/* Restock History KPI Strip */}
+          <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="bg-white border border-gray-200 rounded px-3.5 py-2.5">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+                Total Restocks
+              </div>
+              <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-900 mt-0.5">
+                {restockStats.totalEvents.toLocaleString('en-GH')}
+              </div>
+              <div className="text-[11px] text-slate-500 tabular-nums">
+                {restockStats.uniqueSkus} unique SKU{restockStats.uniqueSkus === 1 ? '' : 's'} restocked
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded px-3.5 py-2.5">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+                Total Units Added
+              </div>
+              <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-emerald-700 mt-0.5">
+                +{restockStats.totalUnits.toLocaleString('en-GH')}
+              </div>
+              <div className="text-[11px] text-slate-500">Across batch restocks</div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded px-3.5 py-2.5">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+                Latest Restock
+              </div>
+              <div className="text-sm sm:text-base font-bold font-mono text-slate-900 mt-0.5 truncate">
+                {restockStats.latest
+                  ? `${restockStats.latest.sku}${restockStats.latest.qtyAdded !== null ? ` (+${restockStats.latest.qtyAdded})` : ''}`
+                  : '—'}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {restockStats.latest
+                  ? formatShortDateTime(restockStats.latest.timestamp)
+                  : 'No restocks recorded yet'}
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded px-3.5 py-2.5">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+                Inventory Log Entries
+              </div>
+              <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-900 mt-0.5">
+                {inventoryHistoryRows.length.toLocaleString('en-GH')}
+              </div>
+              <div className="text-[11px] text-slate-500">Synced with Firebase</div>
+            </div>
+          </div>
+
+          {/* History Search, Filter & Export Bar */}
+          <div className="shrink-0 bg-white border border-gray-200 rounded p-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Search SKU, part name, batch #, staff..."
+                className="w-full pl-8 pr-8 py-1.5 border border-gray-300 rounded text-xs text-slate-900"
+              />
+              {historySearch && (
+                <button
+                  type="button"
+                  onClick={() => setHistorySearch('')}
+                  aria-label="Clear history search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 bg-gray-100 p-0.5 rounded border border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => setHistoryFilter('restocks')}
+                  className={`px-2.5 py-1 rounded text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                    historyFilter === 'restocks'
+                      ? 'bg-white text-slate-900 shadow-xs border border-gray-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Restocks Only ({restockStats.totalEvents})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryFilter('all')}
+                  className={`px-2.5 py-1 rounded text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                    historyFilter === 'all'
+                      ? 'bg-white text-slate-900 shadow-xs border border-gray-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  All Inventory Activity ({inventoryHistoryRows.length})
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={exportHistoryCsv}
+                disabled={filteredHistoryRows.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-gray-300 bg-white hover:bg-gray-50 text-slate-700 text-[11px] font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </button>
+            </div>
+          </div>
+
+          {/* Restock History Table */}
+          <div className="flex-1 min-h-0 bg-white border border-gray-200 rounded overflow-hidden flex flex-col">
+            <div className="flex-1 overflow-auto">
+              <table className="w-full min-w-[820px] text-left border-collapse">
+                <thead className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200 text-[11px] font-semibold text-slate-600">
+                  <tr>
+                    <th className="py-2.5 pl-3 pr-2 whitespace-nowrap">Date &amp; Time</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">SKU</th>
+                    <th className="py-2.5 px-2">Spare Part</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Action</th>
+                    <th className="py-2.5 px-2 text-right whitespace-nowrap">Qty Added</th>
+                    <th className="py-2.5 px-2 text-right whitespace-nowrap">Stock Change</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Batch / Lot #</th>
+                    <th className="py-2.5 pl-2 pr-3 whitespace-nowrap">Recorded By</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200 text-xs">
+                  {filteredHistoryRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-slate-500 space-y-2">
+                        <div>
+                          {historySearch
+                            ? 'No restock history entries match your search.'
+                            : historyFilter === 'restocks'
+                            ? 'No batch restocks recorded yet. Use the Restock button in Stock Ledger to add stock.'
+                            : 'No inventory activity recorded yet.'}
+                        </div>
+                        {(historySearch || historyFilter === 'restocks') &&
+                          inventoryHistoryRows.length > 0 && (
+                            <div className="flex items-center justify-center gap-2 pt-1">
+                              {historySearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => setHistorySearch('')}
+                                  className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 text-[11px] font-medium text-slate-700 cursor-pointer"
+                                >
+                                  Clear Search
+                                </button>
+                              )}
+                              {historyFilter === 'restocks' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setHistoryFilter('all')}
+                                  className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 text-[11px] font-medium text-slate-700 cursor-pointer"
+                                >
+                                  Show All Activity ({inventoryHistoryRows.length})
+                                </button>
+                              )}
+                            </div>
+                          )}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredHistoryRows.map((row) => {
+                      const actionTone = row.isRestock
+                        ? 'text-emerald-700'
+                        : row.action === 'Part Deleted'
+                        ? 'text-red-700'
+                        : row.action === 'Part Created'
+                        ? 'text-slate-900'
+                        : 'text-amber-700';
+
+                      return (
+                        <tr key={row.id} className="hover:bg-gray-50 transition-colors">
+                          <td className="py-2 pl-3 pr-2 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                            {formatShortDateTime(row.timestamp)}
+                          </td>
+                          <td className="py-2 px-2 font-mono text-[11px] font-semibold text-slate-800 whitespace-nowrap">
+                            {row.sku}
+                          </td>
+                          <td className="py-2 px-2">
+                            <div className="font-medium text-slate-900 flex items-center gap-1.5">
+                              <span>{row.name}</span>
+                              {row.isDeletedProduct && (
+                                <span className="text-[10px] font-medium text-red-700">(Removed)</span>
+                              )}
+                            </div>
+                            {!row.isRestock && (
+                              <div className="text-[11px] text-slate-500 truncate max-w-md">
+                                {row.details}
+                              </div>
+                            )}
+                          </td>
+                          <td className={`py-2 px-2 whitespace-nowrap text-[11px] font-semibold ${actionTone}`}>
+                            {row.action}
+                          </td>
+                          <td className="py-2 px-2 text-right font-mono font-bold tabular-nums whitespace-nowrap">
+                            {row.qtyAdded !== null ? (
+                              <span className="text-emerald-700">
+                                +{row.qtyAdded} {row.unitLabel}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 font-normal">—</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2 text-right font-mono text-[11px] tabular-nums whitespace-nowrap text-slate-700">
+                            {row.stockBefore !== null && row.stockAfter !== null ? (
+                              <span>
+                                {row.stockBefore} → <span className="font-semibold text-slate-900">{row.stockAfter}</span>
+                              </span>
+                            ) : row.stockAfter !== null ? (
+                              <span>{row.stockAfter}</span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                            {row.batchNumber}
+                          </td>
+                          <td className="py-2 pl-2 pr-3 whitespace-nowrap">
+                            <div className="text-[11px] font-medium text-slate-800">{row.actor}</div>
+                            <div className="text-[10px] text-slate-500">{row.role}</div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Restock Modal */}
       {restockTarget && (
@@ -810,22 +1346,97 @@ export function InventoryView({
                 </label>
               </div>
             </div>
-            <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 flex justify-end gap-2 shrink-0">
+            <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-2 shrink-0">
+              <div>
+                {canDeleteProducts && onDeleteProduct && editingId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = products.find((p) => p.id === editingId);
+                      if (target) setDeleteTarget(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-medium cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete Product
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditModalOpen(false)}
+                  className="px-3.5 py-1.5 rounded border border-gray-300 text-xs font-medium text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Save Spare Part
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Permanent Delete Confirmation Modal (Admin Only) */}
+      {deleteTarget && canDeleteProducts && onDeleteProduct && (
+        <div className="fixed inset-0 z-[60] bg-slate-950/60 flex items-center justify-center p-2.5 sm:p-4">
+          <div className="bg-white border border-gray-200 rounded-md shadow-xl w-full max-w-md overflow-hidden">
+            <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-red-700">
+                <Trash2 className="w-4 h-4" />
+                <h2 className="text-sm font-semibold">Delete Product Permanently</h2>
+              </div>
               <button
                 type="button"
-                onClick={() => setEditModalOpen(false)}
-                className="px-3.5 py-1.5 rounded border border-gray-300 text-xs font-medium text-slate-700 cursor-pointer"
+                disabled={isDeleting}
+                onClick={() => setDeleteTarget(null)}
+                className="text-slate-500 hover:text-slate-900 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3 text-xs text-slate-700">
+              <p>
+                Are you sure you want to permanently remove this product from inventory across all devices? This action cannot be undone.
+              </p>
+              <div className="rounded border border-red-200 bg-red-50/70 p-3 space-y-1">
+                <div className="font-semibold text-slate-900">{deleteTarget.name}</div>
+                <div className="font-mono text-[11px] text-slate-700">
+                  SKU: {deleteTarget.sku} · Batch: {deleteTarget.batchNumber}
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  Current Stock: <span className="font-semibold text-slate-900">{deleteTarget.stockPieces} {deleteTarget.unitLabel}s</span> · Retail: {formatGHS(deleteTarget.retailPrice)}
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Past sales invoices and quotations keep their saved item snapshots for accounting and audit history.
+              </p>
+            </div>
+            <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setDeleteTarget(null)}
+                className="px-3.5 py-1.5 rounded border border-gray-300 bg-white text-xs font-medium text-slate-700 cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
-                type="submit"
-                className="px-4 py-1.5 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                type="button"
+                disabled={isDeleting}
+                onClick={() => void handleConfirmDelete()}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
-                Save Spare Part
+                <Trash2 className="w-3.5 h-3.5" />
+                {isDeleting ? 'Deleting...' : 'Delete Permanently'}
               </button>
             </div>
-          </form>
+          </div>
         </div>
       )}
     </div>
