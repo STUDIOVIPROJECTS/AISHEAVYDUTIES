@@ -2,25 +2,41 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   Download,
+  FileSpreadsheet,
+  FileText,
   History,
   PackagePlus,
   Plus,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
+import {
+  downloadInventoryTemplateExcel,
+  exportInventoryToExcel,
+  exportInventoryToPdf,
+  parseInventoryExcelFile,
+  type ParsedInventoryImportResult,
+} from '../lib/inventoryExportImport';
 import { formatGHS, formatShortDateTime, generateSafeId, isExpiringSoon } from '../lib/pricing';
 import { useAnimatedNumber } from '../hooks/useAnimatedNumber';
-import type { AuditEntry, SparePart } from '../types/pos';
+import type { AuditEntry, ExtendedCompanyProfile, SparePart, StoreSettings } from '../types/pos';
 import type { NotifyFn } from './ToastContainer';
 
 interface InventoryViewProps {
   products: SparePart[];
   auditLogs?: AuditEntry[];
+  settings?: Partial<StoreSettings>;
+  companyProfile?: Partial<ExtendedCompanyProfile>;
   canDeleteProducts?: boolean;
+  canImportProducts?: boolean;
   onSaveProduct: (product: SparePart, isNew: boolean) => void;
   onQuickRestock: (productId: string, addPieces: number, newBatch?: string) => void;
   onDeleteProduct?: (productId: string) => Promise<boolean> | boolean | void;
+  onImportProducts?: (
+    products: SparePart[]
+  ) => Promise<{ created: number; updated: number } | null> | void;
   onNotify?: NotifyFn;
 }
 
@@ -167,10 +183,14 @@ const EMPTY_PART: Omit<SparePart, 'id'> = {
 export function InventoryView({
   products,
   auditLogs = [],
+  settings,
+  companyProfile,
   canDeleteProducts = false,
+  canImportProducts = false,
   onSaveProduct,
   onQuickRestock,
   onDeleteProduct,
+  onImportProducts,
   onNotify,
 }: InventoryViewProps) {
   const [activeTab, setActiveTab] = useState<InventoryTab>('stock');
@@ -193,6 +213,16 @@ export function InventoryView({
 
   const [deleteTarget, setDeleteTarget] = useState<SparePart | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importResult, setImportResult] = useState<ParsedInventoryImportResult | null>(null);
+  const [importDuplicateMode, setImportDuplicateMode] = useState<'update' | 'skip'>('update');
+  const [importError, setImportError] = useState('');
+  const [isParsingImport, setIsParsingImport] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const categories = useMemo(() => {
     const cats = Array.from(new Set(products.map((p) => p.category))).sort();
@@ -488,6 +518,125 @@ export function InventoryView({
     }
   };
 
+  const buildExportFilterLabel = (): string => {
+    const parts: string[] = [];
+    if (categoryFilter !== 'All') parts.push(`Category: ${categoryFilter}`);
+    if (stockFilter === 'low') parts.push('Low Stock');
+    else if (stockFilter === 'out') parts.push('Out of Stock');
+    else if (stockFilter === 'expiring') parts.push('Expiring Soon');
+    if (search.trim()) parts.push(`Search: "${search.trim()}"`);
+    return parts.length > 0 ? parts.join(' · ') : 'All Inventory Items';
+  };
+
+  const handleExportInventoryExcel = () => {
+    if (filtered.length === 0) {
+      onNotify?.('No inventory items to export.', 'warning');
+      return;
+    }
+    try {
+      const filterLabel = buildExportFilterLabel();
+      exportInventoryToExcel(filtered, {
+        branchName: settings?.branchName,
+        address: settings?.address,
+        phone: settings?.phone,
+        tin: settings?.tin,
+        filterLabel,
+      });
+      onNotify?.(
+        `Exported ${filtered.length} product${filtered.length === 1 ? '' : 's'} to Excel${isFilteredView ? ' (current filter)' : ''}.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Excel export failed:', err);
+      onNotify?.('Could not generate the Excel file. Please try again.', 'error');
+    }
+  };
+
+  const handleExportInventoryPdf = async () => {
+    if (filtered.length === 0) {
+      onNotify?.('No inventory items to export.', 'warning');
+      return;
+    }
+    setIsExportingPdf(true);
+    try {
+      const filterLabel = buildExportFilterLabel();
+      await exportInventoryToPdf(filtered, settings, companyProfile, filterLabel);
+      onNotify?.(
+        `Exported ${filtered.length} product${filtered.length === 1 ? '' : 's'} to PDF${isFilteredView ? ' (current filter)' : ''}.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('PDF export failed:', err);
+      onNotify?.('Could not generate the PDF report. Please try again.', 'error');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const openImportModal = () => {
+    setImportResult(null);
+    setImportError('');
+    setImportDuplicateMode('update');
+    setIsDraggingFile(false);
+    setImportModalOpen(true);
+  };
+
+  const processSelectedImportFile = async (file: File) => {
+    setImportError('');
+    setImportResult(null);
+    setIsParsingImport(true);
+    try {
+      const parsed = await parseInventoryExcelFile(file, products);
+      setImportResult(parsed);
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Unable to read the selected Excel file.'
+      );
+    } finally {
+      setIsParsingImport(false);
+      if (importFileInputRef.current) {
+        importFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) void processSelectedImportFile(file);
+  };
+
+  const handleConfirmImport = async () => {
+    if (!importResult || !onImportProducts) return;
+    const toImport = importResult.rows
+      .filter((r) => (importDuplicateMode === 'skip' ? r.action === 'create' : true))
+      .map((r) => r.product);
+    if (toImport.length === 0) {
+      onNotify?.('No products selected to import.', 'warning');
+      return;
+    }
+    setIsImporting(true);
+    try {
+      const result = await onImportProducts(toImport);
+      if (result !== null) {
+        setImportModalOpen(false);
+        setImportResult(null);
+      }
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const importSummary = useMemo(() => {
+    if (!importResult) {
+      return { newCount: 0, updateCount: 0, readyCount: 0, warningCount: 0 };
+    }
+    const newCount = importResult.rows.filter((r) => r.action === 'create').length;
+    const updateCount = importResult.rows.filter((r) => r.action === 'update').length;
+    const warningCount = importResult.rows.filter((r) => r.warnings.length > 0).length;
+    const readyCount = importDuplicateMode === 'skip' ? newCount : newCount + updateCount;
+    return { newCount, updateCount, readyCount, warningCount };
+  }, [importResult, importDuplicateMode]);
+
   return (
     <div className="flex-1 flex flex-col min-h-0 p-3 sm:p-4 gap-3 bg-[#F3F4F6] overflow-hidden">
       {/* Header Row */}
@@ -528,8 +677,38 @@ export function InventoryView({
           </div>
           <button
             type="button"
+            onClick={handleExportInventoryExcel}
+            disabled={filtered.length === 0}
+            title={isFilteredView ? `Export ${filtered.length} filtered items to Excel` : 'Export full inventory to Excel'}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-700 text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            Export Excel
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExportInventoryPdf()}
+            disabled={filtered.length === 0 || isExportingPdf}
+            title={isFilteredView ? `Export ${filtered.length} filtered items to PDF` : 'Export full inventory to PDF'}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-gray-300 bg-white hover:bg-gray-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            {isExportingPdf ? 'Exporting...' : 'Export PDF'}
+          </button>
+          {canImportProducts && onImportProducts && (
+            <button
+              type="button"
+              onClick={openImportModal}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import Excel
+            </button>
+          )}
+          <button
+            type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             Add Spare Part
@@ -1444,6 +1623,297 @@ export function InventoryView({
                 <Trash2 className="w-3.5 h-3.5" />
                 {isDeleting ? 'Deleting...' : 'Delete Permanently'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import Excel Modal (Admin Only) */}
+      {importModalOpen && canImportProducts && onImportProducts && (
+        <div className="fixed inset-0 z-[60] bg-slate-950/60 flex items-center justify-center p-2.5 sm:p-4">
+          <div className="bg-white border border-gray-200 rounded-md shadow-xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[92dvh]">
+            <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2 text-slate-900">
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                <h2 className="text-sm font-semibold">Import Inventory from Excel</h2>
+              </div>
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={() => setImportModalOpen(false)}
+                aria-label="Close import modal"
+                className="text-slate-500 hover:text-slate-900 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+              {/* Top Template & Upload Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-gray-50 border border-gray-200 rounded p-3">
+                <div className="text-slate-600">
+                  <div className="font-semibold text-slate-900">
+                    Upload .xlsx, .xls, or .csv spreadsheet
+                  </div>
+                  <div className="text-[11px] mt-0.5">
+                    Required columns: <span className="font-mono font-semibold text-slate-800">SKU</span> and{' '}
+                    <span className="font-mono font-semibold text-slate-800">Part Name</span>. Up to 500 rows per upload (max 5 MB).
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={downloadInventoryTemplateExcel}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-700 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download Template
+                </button>
+              </div>
+
+              {/* Hidden file input */}
+              <input
+                ref={importFileInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={handleImportFileChange}
+                className="hidden"
+              />
+
+              {/* Drop zone */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingFile(true);
+                }}
+                onDragLeave={() => setIsDraggingFile(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDraggingFile(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) void processSelectedImportFile(file);
+                }}
+                onClick={() => !isParsingImport && !isImporting && importFileInputRef.current?.click()}
+                className={`border-2 border-dashed rounded-md p-6 text-center transition-colors cursor-pointer ${
+                  isDraggingFile
+                    ? 'border-emerald-500 bg-emerald-50'
+                    : 'border-gray-300 bg-white hover:border-slate-400 hover:bg-gray-50'
+                }`}
+              >
+                <Upload className="w-6 h-6 text-slate-400 mx-auto mb-2" />
+                <div className="font-semibold text-slate-800">
+                  {isParsingImport
+                    ? 'Reading spreadsheet...'
+                    : importResult
+                      ? `Loaded: ${importResult.fileName} (Sheet: ${importResult.sheetName}) — click to replace`
+                      : 'Click to choose an Excel file or drag and drop it here'}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">
+                  Supports exported AIS inventory workbooks, the template, or custom sheets with matching headers.
+                </div>
+              </div>
+
+              {importError && (
+                <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-red-700 font-medium">
+                  {importError}
+                </div>
+              )}
+
+              {/* Preview Results */}
+              {importResult && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="border border-gray-200 rounded p-2.5 bg-white">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        New Parts
+                      </div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-emerald-700">
+                        {importSummary.newCount}
+                      </div>
+                    </div>
+                    <div className="border border-gray-200 rounded p-2.5 bg-white">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        Matching SKUs
+                      </div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-amber-700">
+                        {importSummary.updateCount}
+                      </div>
+                    </div>
+                    <div className="border border-gray-200 rounded p-2.5 bg-white">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        Skipped / Errors
+                      </div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-red-700">
+                        {importResult.errors.length}
+                      </div>
+                    </div>
+                    <div className="border border-gray-200 rounded p-2.5 bg-white">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        Ready to Import
+                      </div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900">
+                        {importSummary.readyCount}
+                      </div>
+                    </div>
+                  </div>
+
+                  {importSummary.updateCount > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50/70 border border-amber-200 rounded px-3 py-2">
+                      <span className="text-[11px] font-medium text-amber-900">
+                        {importSummary.updateCount} row{importSummary.updateCount === 1 ? '' : 's'} match existing SKUs in inventory:
+                      </span>
+                      <div className="inline-flex items-center gap-1 bg-white p-0.5 rounded border border-amber-200">
+                        <button
+                          type="button"
+                          onClick={() => setImportDuplicateMode('update')}
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                            importDuplicateMode === 'update'
+                              ? 'bg-slate-900 text-white'
+                              : 'text-slate-600 hover:bg-gray-100'
+                          }`}
+                        >
+                          Update Existing
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImportDuplicateMode('skip')}
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                            importDuplicateMode === 'skip'
+                              ? 'bg-slate-900 text-white'
+                              : 'text-slate-600 hover:bg-gray-100'
+                          }`}
+                        >
+                          Skip Existing
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {importResult.errors.length > 0 && (
+                    <div className="rounded border border-red-200 bg-red-50/60 overflow-hidden">
+                      <div className="px-3 py-1.5 bg-red-50 border-b border-red-200 font-semibold text-[11px] text-red-800">
+                        Rows with errors (will be skipped)
+                      </div>
+                      <div className="max-h-28 overflow-auto divide-y divide-red-100 text-[11px]">
+                        {importResult.errors.map((err, i) => (
+                          <div key={`${err.rowNumber}-${i}`} className="px-3 py-1.5 flex items-center justify-between gap-3">
+                            <span className="font-mono text-red-900 whitespace-nowrap">
+                              Row {err.rowNumber} · {err.sku}
+                            </span>
+                            <span className="text-red-700 truncate">{err.reason}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {importResult.rows.length > 0 && (
+                    <div className="border border-gray-200 rounded overflow-hidden">
+                      <div className="max-h-64 overflow-auto">
+                        <table className="w-full min-w-[700px] text-left border-collapse text-[11px]">
+                          <thead className="sticky top-0 bg-gray-50 border-b border-gray-200 text-slate-600 font-semibold">
+                            <tr>
+                              <th className="py-2 pl-3 pr-2">Row</th>
+                              <th className="py-2 px-2">Action</th>
+                              <th className="py-2 px-2">SKU</th>
+                              <th className="py-2 px-2">Part Name</th>
+                              <th className="py-2 px-2">Category</th>
+                              <th className="py-2 px-2">Batch</th>
+                              <th className="py-2 px-2 text-right">Stock</th>
+                              <th className="py-2 px-2 text-right">Cost</th>
+                              <th className="py-2 pl-2 pr-3 text-right">Retail</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {importResult.rows.slice(0, 100).map((row) => {
+                              const willSkip =
+                                importDuplicateMode === 'skip' && row.action === 'update';
+                              return (
+                                <tr
+                                  key={`${row.rowNumber}-${row.product.sku}`}
+                                  className={willSkip ? 'opacity-45 bg-gray-50' : 'hover:bg-gray-50'}
+                                >
+                                  <td className="py-1.5 pl-3 pr-2 font-mono text-slate-500">
+                                    {row.rowNumber}
+                                  </td>
+                                  <td className="py-1.5 px-2 whitespace-nowrap font-semibold">
+                                    {willSkip ? (
+                                      <span className="text-slate-500">Skip</span>
+                                    ) : row.action === 'create' ? (
+                                      <span className="text-emerald-700">New</span>
+                                    ) : (
+                                      <span className="text-amber-700">Update</span>
+                                    )}
+                                  </td>
+                                  <td className="py-1.5 px-2 font-mono font-semibold text-slate-800 whitespace-nowrap">
+                                    {row.product.sku}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-slate-900">
+                                    <div className="truncate max-w-[200px]">{row.product.name}</div>
+                                    {row.warnings.length > 0 && (
+                                      <div className="text-[10px] text-amber-700">
+                                        {row.warnings.join(' ')}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-slate-600 whitespace-nowrap">
+                                    {row.product.category}
+                                  </td>
+                                  <td className="py-1.5 px-2 font-mono text-slate-600 whitespace-nowrap">
+                                    {row.product.batchNumber}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-right font-mono tabular-nums text-slate-900">
+                                    {row.product.stockPieces}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-right font-mono tabular-nums text-slate-700">
+                                    {formatGHS(row.product.costPrice, false)}
+                                  </td>
+                                  <td className="py-1.5 pl-2 pr-3 text-right font-mono font-semibold tabular-nums text-slate-900">
+                                    {formatGHS(row.product.retailPrice, false)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                      {importResult.rows.length > 100 && (
+                        <div className="px-3 py-1.5 bg-gray-50 border-t border-gray-200 text-[11px] text-slate-500">
+                          Showing first 100 of {importResult.rows.length} parsed rows. All {importSummary.readyCount} ready rows will be imported.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-2 shrink-0">
+              <div className="text-[11px] text-slate-500">
+                {importResult
+                  ? `${importSummary.readyCount} product${importSummary.readyCount === 1 ? '' : 's'} will be saved to inventory.`
+                  : 'Download the template if you need a pre-formatted Excel file.'}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isImporting}
+                  onClick={() => setImportModalOpen(false)}
+                  className="px-3.5 py-1.5 rounded border border-gray-300 bg-white text-xs font-medium text-slate-700 cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!importResult || importSummary.readyCount === 0 || isImporting}
+                  onClick={() => void handleConfirmImport()}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {isImporting
+                    ? 'Importing...'
+                    : `Import ${importSummary.readyCount > 0 ? importSummary.readyCount : ''} Product${importSummary.readyCount === 1 ? '' : 's'}`}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -102,6 +102,7 @@ import {
 import {
   appendAuditLogInFirestore,
   archiveStaffInFirestore,
+  bulkImportProductsInFirestore,
   clearStoreInFirestore,
   closeShiftInFirestore,
   completeSaleAtomic,
@@ -1458,6 +1459,77 @@ function PosApp() {
     return true;
   };
 
+  const handleImportProducts = async (
+    imported: SparePart[]
+  ): Promise<{ created: number; updated: number } | null> => {
+    if (activeStaff?.role !== 'Admin') {
+      notify('Only Admin accounts can import Excel files into inventory.', 'error', {
+        title: 'Admin Required',
+      });
+      return null;
+    }
+    if (imported.length === 0) return { created: 0, updated: 0 };
+
+    const existingIds = new Set(products.map((p) => p.id));
+    let createdCount = 0;
+    let updatedCount = 0;
+    const byId = new Map<string, SparePart>();
+    for (const item of imported) {
+      if (existingIds.has(item.id)) updatedCount += 1;
+      else createdCount += 1;
+      byId.set(item.id, item);
+    }
+
+    if (user) {
+      try {
+        const res = await bulkImportProductsInFirestore(sharedStoreId, imported);
+        createdCount = res.createdCount;
+        updatedCount = res.updatedCount;
+      } catch (err) {
+        const category = classifyDatabaseError(err);
+        console.error('Firestore write failed (bulk product import):', category, err);
+        if (category === 'permission-denied') {
+          notify(
+            'Bulk inventory import to Firebase was blocked — verify Admin permissions.',
+            'error',
+            { title: 'Permission Denied', durationMs: 7000 }
+          );
+        } else if (category === 'quota-exceeded') {
+          notify(
+            'Firestore daily quota reached — products were not imported.',
+            'warning',
+            { title: 'Database Quota Reached' }
+          );
+        } else {
+          notify(
+            'Could not import inventory to Firebase right now. Please check your connection and retry.',
+            'error',
+            { title: 'Import Failed' }
+          );
+        }
+        return null;
+      }
+    }
+
+    setProducts((prev) => {
+      const updated = prev.map((p) => byId.get(p.id) ?? p);
+      const prevIds = new Set(prev.map((p) => p.id));
+      const added = imported.filter((item) => !prevIds.has(item.id));
+      return [...added, ...updated];
+    });
+
+    logAudit(
+      'Inventory',
+      'Excel Import',
+      `Imported ${imported.length} spare part(s) from Excel (${createdCount} created, ${updatedCount} updated).`
+    );
+    notify(
+      `Imported ${imported.length} part${imported.length === 1 ? '' : 's'} (${createdCount} new, ${updatedCount} updated)${user ? ' and synced to cloud.' : ' locally.'}`,
+      'success'
+    );
+    return { created: createdCount, updated: updatedCount };
+  };
+
   const handleSaveCustomer = async (customer: Customer, isNew: boolean) => {
     setCustomers((prev) =>
       isNew ? [...prev, customer] : prev.map((c) => (c.id === customer.id ? customer : c))
@@ -2306,10 +2378,14 @@ function PosApp() {
             <InventoryView
               products={products}
               auditLogs={auditLogs}
+              settings={settings}
+              companyProfile={companyProfile}
               canDeleteProducts={activeStaff.role === 'Admin'}
+              canImportProducts={activeStaff.role === 'Admin'}
               onSaveProduct={(p, isNew) => void handleSaveProduct(p, isNew)}
               onQuickRestock={(id, qty, batch) => void handleQuickRestock(id, qty, batch)}
               onDeleteProduct={handleDeleteProduct}
+              onImportProducts={handleImportProducts}
               onNotify={notify}
             />
           )}

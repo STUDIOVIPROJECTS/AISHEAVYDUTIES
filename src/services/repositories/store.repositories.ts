@@ -1437,3 +1437,102 @@ export async function clearStoreRecordsInFirestore(
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export interface BulkImportProductsResult {
+  createdCount: number;
+  updatedCount: number;
+}
+
+/**
+ * Bulk creates or updates spare parts in Firestore using chunked writeBatches
+ * while strictly matching `isValidSparePart` constraints in firestore.rules.
+ */
+export async function bulkUpsertProductsInFirestore(
+  storeId: string,
+  items: SparePart[]
+): Promise<BulkImportProductsResult> {
+  const path = `stores/${storeId}/products`;
+  if (items.length === 0) return { createdCount: 0, updatedCount: 0 };
+
+  try {
+    const existingList = await productRepository.list(storeId);
+    const existingIds = new Set(existingList.items.map((p) => p.id));
+
+    const ops: Array<{
+      kind: 'create' | 'update';
+      ref: ReturnType<typeof doc>;
+      data: Record<string, unknown>;
+    }> = [];
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    for (const raw of items) {
+      if (!VALID_DOC_ID_RE.test(raw.id)) continue;
+
+      const patch = {
+        sku: raw.sku.trim().toUpperCase().slice(0, 40),
+        name: raw.name.trim().slice(0, 140),
+        category: (raw.category.trim().length >= 2 ? raw.category.trim() : 'General').slice(0, 60),
+        brand: (raw.brand.trim() || 'OEM').slice(0, 60),
+        fitment: raw.fitment.trim().slice(0, 120),
+        unitLabel: (raw.unitLabel.trim() || 'Pc').slice(0, 24),
+        packUnitLabel: (raw.packUnitLabel.trim() || 'Box').slice(0, 24),
+        packSize: Math.min(1000, Math.max(1, Math.round(Number(raw.packSize) || 1))),
+        retailPrice: Math.min(1000000, Math.max(0, Number(raw.retailPrice) || 0)),
+        wholesalePrice: Math.min(1000000, Math.max(0, Number(raw.wholesalePrice) || 0)),
+        fleetPrice: Math.min(1000000, Math.max(0, Number(raw.fleetPrice) || 0)),
+        distributorPrice: Math.min(1000000, Math.max(0, Number(raw.distributorPrice) || 0)),
+        costPrice: Math.min(1000000, Math.max(0, Number(raw.costPrice) || 0)),
+        batchNumber: (raw.batchNumber.trim() || 'STD-001').toUpperCase().slice(0, 40),
+        binLocation: raw.binLocation.trim().slice(0, 30),
+        stockPieces: Math.min(1000000, Math.max(0, Math.round(Number(raw.stockPieces) || 0))),
+        lowStockThreshold: Math.min(100000, Math.max(0, Math.round(Number(raw.lowStockThreshold) || 0))),
+        expiryDate: raw.expiryDate.trim().slice(0, 20),
+        isQuickPick: Boolean(raw.isQuickPick),
+      };
+
+      const ref = doc(db, 'stores', storeId, 'products', raw.id);
+      if (existingIds.has(raw.id)) {
+        ops.push({
+          kind: 'update',
+          ref,
+          data: {
+            ...patch,
+            updatedAt: serverTimestamp(),
+          },
+        });
+        updatedCount += 1;
+      } else {
+        ops.push({
+          kind: 'create',
+          ref,
+          data: {
+            id: raw.id,
+            ...patch,
+            ownerId: storeId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        });
+        createdCount += 1;
+      }
+    }
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const op of ops.slice(i, i + CHUNK_SIZE)) {
+        if (op.kind === 'update') {
+          batch.update(op.ref, op.data);
+        } else {
+          batch.set(op.ref, op.data);
+        }
+      }
+      await batch.commit();
+    }
+
+    return { createdCount, updatedCount };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}

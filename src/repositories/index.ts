@@ -9,6 +9,7 @@ export {
 
 export {
   auditRepository,
+  bulkUpsertProductsInFirestore,
   clearStoreRecordsInFirestore,
   companyProfileRepository,
   completeSaleTransaction,
@@ -38,6 +39,7 @@ export {
   storeSettingsRepository,
   subscribeToStore,
   syncWorkspaceRecordsToFirestore,
+  type BulkImportProductsResult,
   type ClearStoreResult,
   type MigrationLedgerRecord,
   type SeedResult,

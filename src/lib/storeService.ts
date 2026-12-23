@@ -7,6 +7,7 @@ import {
 } from '../migrations/registry';
 import {
   auditRepository,
+  bulkUpsertProductsInFirestore,
   clearStoreRecordsInFirestore,
   companyProfileRepository,
   completeSaleTransaction,
@@ -32,6 +33,7 @@ import {
   storeSettingsRepository,
   subscribeToStore,
   syncWorkspaceRecordsToFirestore,
+  type BulkImportProductsResult,
   type ClearStoreResult,
   type MigrationLedgerRecord,
   type PaginatedPage,
@@ -72,6 +74,7 @@ import type {
 
 export const COLLECTION_LIMITS = APP_CONFIG.collectionLimits;
 export type {
+  BulkImportProductsResult,
   ClearStoreResult,
   DatabaseErrorCategory,
   MigrationDefinition,
@@ -153,6 +156,13 @@ export async function deleteProductInFirestore(
   productId: string
 ): Promise<void> {
   await productService.deleteProduct(storeId, productId);
+}
+
+export async function bulkImportProductsInFirestore(
+  storeId: string,
+  items: SparePart[]
+): Promise<BulkImportProductsResult> {
+  return bulkUpsertProductsInFirestore(storeId, items);
 }
 
 export async function upsertCustomer(
