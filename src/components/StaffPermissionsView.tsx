@@ -504,10 +504,11 @@ export function StaffPermissionsView({
                           <button
                             type="button"
                             onClick={() => openEditTabs(m)}
-                            className="h-10 inline-flex items-center gap-1.5 px-3 rounded-xl border border-[#DFD9CE] bg-white hover:bg-[#FAF8F5] text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                            title={`Edit tabs & details for ${m.fullName}`}
+                            aria-label={`Edit tabs & details for ${m.fullName}`}
+                            className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-[#DFD9CE] bg-white hover:bg-[#FAF8F5] text-slate-800 transition-colors cursor-pointer"
                           >
-                            <SquarePen className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                            <span>Edit Tabs</span>
+                            <SquarePen className="w-4 h-4 text-slate-600 shrink-0" />
                           </button>
                           <button
                             type="button"
@@ -520,10 +521,10 @@ export function StaffPermissionsView({
                                   ? 'Cannot remove the last active Admin'
                                   : `Remove ${m.fullName}`
                             }
-                            className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] disabled:opacity-45 disabled:cursor-not-allowed text-[#DC2626] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                            aria-label={`Remove ${m.fullName}`}
+                            className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] disabled:opacity-45 disabled:cursor-not-allowed text-[#DC2626] transition-colors cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>Remove</span>
+                            <Trash2 className="w-4 h-4 shrink-0" />
                           </button>
                         </div>
                       </td>
