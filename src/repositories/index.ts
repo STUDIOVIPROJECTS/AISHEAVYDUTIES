@@ -9,6 +9,7 @@ export {
 
 export {
   auditRepository,
+  clearStoreRecordsInFirestore,
   companyProfileRepository,
   completeSaleTransaction,
   customerRepository,
@@ -37,6 +38,7 @@ export {
   storeSettingsRepository,
   subscribeToStore,
   syncWorkspaceRecordsToFirestore,
+  type ClearStoreResult,
   type MigrationLedgerRecord,
   type SeedResult,
   type StoreCollectionKey,

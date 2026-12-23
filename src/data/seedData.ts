@@ -24,7 +24,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   vatRate: 15.0,
   taxMode: 'exclusive',
   receiptFooter: 'Goods sold in good condition are returnable within 7 days with original receipt & seal intact. Thank you for your business.',
-  seeded: true,
+  seeded: false,
 };
 
 export const INITIAL_CUSTOMERS: Customer[] = [

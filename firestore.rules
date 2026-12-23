@@ -578,7 +578,7 @@ service cloud.firestore {
               'expiryDate', 'isQuickPick', 'updatedAt'
             ])
           );
-        allow delete: if false;
+        allow delete: if isValidId(storeId) && isValidId(productId) && isAdmin();
       }
 
       // Wholesale / Retail Customers
@@ -606,7 +606,7 @@ service cloud.firestore {
               'tier', 'discountPercent', 'creditLimit', 'updatedAt'
             ])
           );
-        allow delete: if false;
+        allow delete: if isValidId(storeId) && isValidId(customerId) && isAdmin();
       }
 
       // Held Carts
@@ -720,7 +720,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'validUntil', 'archived', 'deletedAt', 'updatedAt']);
-        allow delete: if false;
+        allow delete: if isValidId(storeId) && isValidId(quotationId) && isAdmin();
       }
 
       // Expenses & Cash Drawer Entries
@@ -744,7 +744,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'archived', 'deletedAt', 'updatedAt']);
-        allow delete: if false;
+        allow delete: if isValidId(storeId) && isValidId(expenseId) && isAdmin();
       }
 
       // Services & Tier Pricing Rate Card
@@ -770,7 +770,7 @@ service cloud.firestore {
             'retailRate', 'wholesaleRate', 'fleetRate', 'distributorRate',
             'active', 'description', 'updatedAt'
           ]);
-        allow delete: if false;
+        allow delete: if isValidId(storeId) && isValidId(serviceId) && isAdmin();
       }
 
       // Staff & Permissions
@@ -798,7 +798,7 @@ service cloud.firestore {
             'pinCode', 'pinHash', 'pinSalt', 'lastActive', 'department',
             'qualityAssigned', 'accessibleTabs', 'permissions', 'archived', 'deletedAt', 'updatedAt'
           ]);
-        allow delete: if false;
+        allow delete: if isValidId(storeId) && isValidId(staffId) && isAdmin();
       }
 
       // Immutable Audit Trail
@@ -811,7 +811,8 @@ service cloud.firestore {
           && isValidAuditLog(incoming(), storeId, auditId)
           && incoming().createdAt == request.time
           && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isValidId(storeId) && isValidId(auditId) && isAdmin();
       }
 
       // Immutable Customer Deposits & Debt Recovery Payments
@@ -824,7 +825,8 @@ service cloud.firestore {
           && isValidCustomerTransaction(incoming(), storeId, txId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isValidId(storeId) && isValidId(txId) && isAdmin();
       }
     }
   }

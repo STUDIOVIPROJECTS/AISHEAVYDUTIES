@@ -99,6 +99,7 @@ import {
 import {
   appendAuditLogInFirestore,
   archiveStaffInFirestore,
+  clearStoreInFirestore,
   closeShiftInFirestore,
   completeSaleAtomic,
   createShiftInFirestore,
@@ -474,6 +475,17 @@ function PosApp() {
     async (label: string, fn: () => Promise<unknown>): Promise<boolean> => {
       if (!user) {
         hasPendingLocalSyncRef.current = true;
+        if (label !== 'audit log') {
+          notify(
+            `Saved on this device only — click Connect Sync to save to Firebase.`,
+            'warning',
+            {
+              title: 'Not Connected to Firebase',
+              dedupeKey: 'cloud-disconnected-save',
+              durationMs: 5000,
+            }
+          );
+        }
         return false;
       }
       try {
@@ -1654,6 +1666,7 @@ function PosApp() {
   const handleSaveCompanyProfile = async (nextProfile: ExtendedCompanyProfile) => {
     setCompanyProfile(nextProfile);
     saveLocalCompanyProfile(nextProfile);
+    notify('Company profile saved.', 'success');
     await runCloudWrite('company profile', () =>
       saveCompanyProfileInFirestore(sharedStoreId, nextProfile)
     );
@@ -1852,8 +1865,8 @@ function PosApp() {
     }
   };
 
-  const handleWipeSystemClean = () => {
-    // Backup current workspace automatically before wiping local records
+  const handleWipeSystemClean = async () => {
+    // Backup current workspace automatically before wiping records
     const snapshot = buildBackupSnapshot(
       {
         settings,
@@ -1868,8 +1881,9 @@ function PosApp() {
         services,
         staff,
         auditLogs,
+        customerTransactions,
       },
-      'local-state'
+      user ? 'firestore-full-export' : 'local-state'
     );
     const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
       type: 'application/json',
@@ -1881,12 +1895,37 @@ function PosApp() {
     a.click();
     URL.revokeObjectURL(url);
 
+    let cloudDeletedCount: number | null = null;
+    if (user) {
+      try {
+        const res = await clearStoreInFirestore(sharedStoreId);
+        cloudDeletedCount = res.deletedCount;
+      } catch (err) {
+        const category = classifyDatabaseError(err);
+        if (category === 'permission-denied') {
+          notify(
+            'Clearing Firebase records requires the Admin account (2026appmail@gmail.com). Backup downloaded; cloud data was not modified.',
+            'error',
+            { title: 'Admin Required for Cloud Clear', durationMs: 9000 }
+          );
+          return;
+        }
+        notify(
+          'Could not clear Firebase records right now. Backup downloaded; please check your connection and retry.',
+          'error',
+          { title: 'Cloud Clear Failed', durationMs: 8000 }
+        );
+        return;
+      }
+    }
+
     const adminToKeep =
       activeStaff && activeStaff.role === 'Admin'
         ? activeStaff
         : staff.find((m) => m.role === 'Admin') ?? CLEAN_ADMIN_STAFF;
 
     clearLocalWorkspace();
+    setSettings((prev) => ({ ...prev, seeded: false }));
     setProducts([]);
     setCustomers([CLEAN_WALKIN_CUSTOMER]);
     setSelectedCustomerId(CLEAN_WALKIN_CUSTOMER.id);
@@ -1901,7 +1940,21 @@ function PosApp() {
     setCustomerTransactions([]);
     setCart([]);
     setDiscountValue(0);
-    notify('Backup downloaded and local workspace wiped clean.', 'success');
+    hasPendingLocalSyncRef.current = false;
+
+    if (cloudDeletedCount !== null) {
+      notify(
+        `Backup downloaded. Cleared ${cloudDeletedCount} cloud record(s) from Firebase and reset local workspace.`,
+        'success',
+        { title: 'System Cleared', durationMs: 8000 }
+      );
+    } else {
+      notify(
+        'Backup downloaded and local workspace cleared. Connect Firebase Sync as Admin to also clear cloud records.',
+        'warning',
+        { title: 'Local Workspace Cleared', durationMs: 8000 }
+      );
+    }
   };
 
   if (!activeStaff) {

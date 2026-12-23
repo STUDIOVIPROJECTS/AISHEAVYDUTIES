@@ -7,6 +7,7 @@ import {
 } from '../migrations/registry';
 import {
   auditRepository,
+  clearStoreRecordsInFirestore,
   companyProfileRepository,
   completeSaleTransaction,
   customerRepository,
@@ -31,6 +32,7 @@ import {
   storeSettingsRepository,
   subscribeToStore,
   syncWorkspaceRecordsToFirestore,
+  type ClearStoreResult,
   type MigrationLedgerRecord,
   type PaginatedPage,
   type SeedResult,
@@ -70,6 +72,7 @@ import type {
 
 export const COLLECTION_LIMITS = APP_CONFIG.collectionLimits;
 export type {
+  ClearStoreResult,
   DatabaseErrorCategory,
   MigrationDefinition,
   MigrationLedgerRecord,
@@ -114,6 +117,10 @@ export async function seedStoreInFirestore(
   cashierName: string
 ): Promise<SeedResult> {
   return initializeMissingSeedRecords(storeId, cashierName);
+}
+
+export async function clearStoreInFirestore(storeId: string): Promise<ClearStoreResult> {
+  return clearStoreRecordsInFirestore(storeId);
 }
 
 export async function saveStoreSettings(storeId: string, settings: StoreSettings): Promise<void> {

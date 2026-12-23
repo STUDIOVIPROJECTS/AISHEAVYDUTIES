@@ -1380,3 +1380,60 @@ export async function syncWorkspaceRecordsToFirestore(
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+export interface ClearStoreResult {
+  deletedCount: number;
+  byCollection: Record<StoreCollectionKey, number>;
+}
+
+/**
+ * Permanently deletes all records across every store subcollection in Firestore
+ * (in chunks below Firestore's 500-op writeBatch limit) and resets `seeded: false`
+ * on the store root document. Requires Admin privileges in firestore.rules.
+ */
+export async function clearStoreRecordsInFirestore(
+  storeId: string
+): Promise<ClearStoreResult> {
+  const path = `stores/${storeId}`;
+  const keys = Object.keys(COLLECTION_REPOSITORIES) as StoreCollectionKey[];
+  const byCollection = {} as Record<StoreCollectionKey, number>;
+  let deletedCount = 0;
+
+  try {
+    const deleteRefs: Array<ReturnType<typeof doc>> = [];
+
+    for (const key of keys) {
+      const records = await COLLECTION_REPOSITORIES[key].getAllPaginated(storeId);
+      let countForKey = 0;
+      for (const record of records) {
+        if (!VALID_DOC_ID_RE.test(record.id)) continue;
+        deleteRefs.push(doc(db, 'stores', storeId, key, record.id));
+        countForKey += 1;
+      }
+      byCollection[key] = countForKey;
+      deletedCount += countForKey;
+    }
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < deleteRefs.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const ref of deleteRefs.slice(i, i + CHUNK_SIZE)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    const rootRef = doc(db, 'stores', storeId);
+    const rootSnap = await getDoc(rootRef);
+    if (rootSnap.exists()) {
+      await updateDoc(rootRef, {
+        seeded: false,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return { deletedCount, byCollection };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}

@@ -74,7 +74,7 @@ interface AdminBackOfficeViewProps {
   onDisconnectCloudSync?: () => void;
   onSyncCloudNow?: () => void;
   isSyncingCloud?: boolean;
-  onWipeSystemClean?: () => void;
+  onWipeSystemClean?: () => Promise<void> | void;
   onGoToInventory: () => void;
   onNavigate?: (view: AppView) => void;
   onNotify?: NotifyFn;
@@ -165,6 +165,7 @@ export function AdminBackOfficeView({
   const [pendingRestore, setPendingRestore] = useState<ParsedBackupResult | null>(null);
   const [isExportingCloud, setIsExportingCloud] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+  const [isWiping, setIsWiping] = useState(false);
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
@@ -467,7 +468,7 @@ export function AdminBackOfficeView({
     flashNotice('Backup merged safely — existing records were preserved.', 'success');
   };
 
-  const handleConfirmAction = () => {
+  const handleConfirmAction = async () => {
     if (confirmModal === 'reset-profile') {
       if (isSignedIn && profile.logoStoragePath && onRemoveStoreLogo) {
         void onRemoveStoreLogo(profile.logoStoragePath).catch(() => undefined);
@@ -477,13 +478,18 @@ export function AdminBackOfficeView({
         setProfile(nextDefaults);
       }
       flashNotice('Letterhead & profile preferences reset to defaults. Business records untouched.', 'info');
+      setConfirmModal(null);
     } else if (confirmModal === 'wipe-clean') {
       if (onWipeSystemClean) {
-        onWipeSystemClean();
+        setIsWiping(true);
+        try {
+          await onWipeSystemClean();
+        } finally {
+          setIsWiping(false);
+        }
       }
-      flashNotice('Pre-wipe backup downloaded and local workspace cleared.', 'warning');
+      setConfirmModal(null);
     }
-    setConfirmModal(null);
   };
 
   const openNewCustomer = () => {
@@ -1944,24 +1950,34 @@ export function AdminBackOfficeView({
             <div className="p-4 text-xs text-slate-700 space-y-2">
               <p>
                 {confirmModal === 'wipe-clean'
-                  ? 'A full JSON backup will download automatically first. Then all local products, customers, sales, shifts, quotations, expenses, services, held carts, and audit logs will be cleared (keeping your Admin login and Walk-in Customer). To delete existing cloud records, use the Firestore Data Console link.'
+                  ? isSignedIn
+                    ? 'A full JSON backup will download automatically first. Then ALL products, customers, sales, shifts, quotations, expenses, services, held carts, staff, customer payments, and audit logs will be permanently cleared from BOTH this device and Firebase Firestore (keeping your Admin login and Walk-in Customer ready). Requires the Admin account.'
+                    : 'A full JSON backup will download automatically first. Then all local records on this device will be cleared (keeping your Admin login and Walk-in Customer). Connect Firebase Sync as Admin to also clear cloud database records.'
                   : 'This resets only local letterhead, MoMo, bank, discount tier, and alert preferences to defaults. Your sales, inventory, customers, quotations, expenses, and audit logs will remain untouched.'}
               </p>
             </div>
             <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 flex justify-end gap-2">
               <button
                 type="button"
+                disabled={isWiping}
                 onClick={() => setConfirmModal(null)}
-                className="px-3.5 py-1.5 rounded-lg border border-gray-300 text-xs font-medium text-slate-700 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg border border-gray-300 text-xs font-medium text-slate-700 cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handleConfirmAction}
-                className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                disabled={isWiping}
+                onClick={() => void handleConfirmAction()}
+                className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
-                {confirmModal === 'wipe-clean' ? 'Backup & Wipe Clean' : 'Reset Preferences'}
+                {confirmModal === 'wipe-clean'
+                  ? isWiping
+                    ? 'Clearing System...'
+                    : isSignedIn
+                      ? 'Backup & Clear Everything'
+                      : 'Backup & Clear Local'
+                  : 'Reset Preferences'}
               </button>
             </div>
           </div>
