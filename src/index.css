@@ -111,6 +111,28 @@
   }
 }
 
+@keyframes kpi-svg-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2.5px) scale(1.08);
+  }
+}
+
+.animate-kpi-svg {
+  animation: kpi-svg-float 2.6s ease-in-out infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-kpi-svg {
+    animation: none;
+  }
+}
+
 /* ============================================================
    Dark Mode Theme (activated by Moon/Sun button via html.dark)
    ============================================================ */

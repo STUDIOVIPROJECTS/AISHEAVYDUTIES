@@ -194,12 +194,13 @@ export function DashboardView({
         {/* Card 1 */}
         <button
           type="button"
-          onClick={() => onNavigate('reports')}
-          className="text-left bg-white border border-gray-200/80 hover:border-red-200 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 transition-colors cursor-pointer min-w-0"
+          tabIndex={-1}
+          aria-disabled="true"
+          className="text-left bg-white border border-gray-200/80 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 cursor-default pointer-events-none min-w-0"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-gray-200 bg-white flex items-center justify-center text-slate-700 shrink-0">
-              <BarChart2 className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+              <BarChart2 className="w-4 h-4 sm:w-4.5 sm:h-4.5 animate-kpi-svg" />
             </div>
             <span className="inline-flex items-center gap-0.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] sm:text-[11px] font-semibold tabular-nums shrink-0">
               <ArrowUpRight className="w-3 h-3" />
@@ -217,12 +218,13 @@ export function DashboardView({
         {/* Card 2 */}
         <button
           type="button"
-          onClick={() => onNavigate('pos')}
-          className="text-left bg-white border border-gray-200/80 hover:border-red-200 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 transition-colors cursor-pointer min-w-0"
+          tabIndex={-1}
+          aria-disabled="true"
+          className="text-left bg-white border border-gray-200/80 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 cursor-default pointer-events-none min-w-0"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-gray-200 bg-white flex items-center justify-center text-slate-700 shrink-0">
-              <Briefcase className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+              <Briefcase className="w-4 h-4 sm:w-4.5 sm:h-4.5 animate-kpi-svg [animation-delay:350ms]" />
             </div>
             <span className="inline-flex items-center gap-0.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-red-50 text-red-700 text-[10px] sm:text-[11px] font-semibold tabular-nums shrink-0">
               {kpis.voidedCount > 0 ? (
@@ -247,12 +249,13 @@ export function DashboardView({
         {/* Card 3 */}
         <button
           type="button"
-          onClick={() => onNavigate('inventory')}
-          className="text-left bg-white border border-gray-200/80 hover:border-red-200 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 transition-colors cursor-pointer min-w-0"
+          tabIndex={-1}
+          aria-disabled="true"
+          className="text-left bg-white border border-gray-200/80 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 cursor-default pointer-events-none min-w-0"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-gray-200 bg-white flex items-center justify-center text-slate-700 shrink-0">
-              <Package className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+              <Package className="w-4 h-4 sm:w-4.5 sm:h-4.5 animate-kpi-svg [animation-delay:700ms]" />
             </div>
             <span className="inline-flex items-center gap-0.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] sm:text-[11px] font-semibold tabular-nums shrink-0">
               <ArrowUpRight className="w-3 h-3" />
@@ -273,12 +276,13 @@ export function DashboardView({
         {/* Card 4 */}
         <button
           type="button"
-          onClick={() => onNavigate('admin')}
-          className="text-left bg-white border border-gray-200/80 hover:border-red-200 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 transition-colors cursor-pointer min-w-0"
+          tabIndex={-1}
+          aria-disabled="true"
+          className="text-left bg-white border border-gray-200/80 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 cursor-default pointer-events-none min-w-0"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-gray-200 bg-white flex items-center justify-center text-slate-700 shrink-0">
-              <Users className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+              <Users className="w-4 h-4 sm:w-4.5 sm:h-4.5 animate-kpi-svg [animation-delay:1050ms]" />
             </div>
             <span className="inline-flex items-center gap-0.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] sm:text-[11px] font-semibold tabular-nums shrink-0">
               <ArrowUpRight className="w-3 h-3" />
