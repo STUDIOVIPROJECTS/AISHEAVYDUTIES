@@ -108,7 +108,7 @@ export function TopBar({
 
         <div className="hidden lg:flex items-center gap-1.5 text-xs text-slate-600 whitespace-nowrap">
           <UserCircle2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          <span className="truncate max-w-[160px] font-medium">{cashierName}</span>
+          <span className="truncate max-w-[160px] font-bold">{cashierName}</span>
         </div>
 
         <span
@@ -135,7 +135,7 @@ export function TopBar({
             onClick={onConnectCloudSync}
             title="Connect this device to shared live cloud sync"
             aria-label="Connect cloud sync"
-            className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-xl text-xs font-semibold bg-red-50 hover:bg-red-100 border border-red-200 text-[#B91C1C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-xl text-xs font-bold bg-red-50 hover:bg-red-100 border border-red-200 text-[#B91C1C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Cloud className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">Connect Sync</span>
@@ -145,7 +145,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenHeldCarts}
-          className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 h-9 rounded-xl text-xs font-medium bg-white hover:bg-amber-50 border border-slate-200 text-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 h-9 rounded-xl text-xs font-bold bg-white hover:bg-amber-50 border border-slate-200 text-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           title="View Held Carts"
           aria-label={`View ${heldCount} held carts`}
         >
@@ -188,7 +188,7 @@ export function TopBar({
           type="button"
           onClick={() => onNavigate('pos')}
           aria-label="New Order"
-          className="h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="h-9 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <RotateCw className="w-3.5 h-3.5 text-slate-600 shrink-0" />
           <span className="hidden sm:inline">New Order</span>
@@ -200,9 +200,9 @@ export function TopBar({
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Account menu"
-            className="h-9 sm:h-10 inline-flex items-center gap-1.5 sm:gap-2.5 pl-1 pr-2 sm:pl-1.5 sm:pr-3.5 rounded-full bg-[#B91C1C] hover:bg-[#991B1B] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-9 sm:h-10 inline-flex items-center gap-1.5 sm:gap-2.5 pl-1 pr-2 sm:pl-1.5 sm:pr-3.5 rounded-full bg-[#B91C1C] hover:bg-[#991B1B] text-white text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <span className="w-7 h-7 rounded-full bg-[#E2E8F0] text-slate-900 font-semibold text-xs flex items-center justify-center shrink-0">
+            <span className="w-7 h-7 rounded-full bg-[#E2E8F0] text-slate-900 font-bold text-xs flex items-center justify-center shrink-0">
               {avatarInitial}
             </span>
             <span className="hidden md:inline">{displayRoleLabel}</span>
@@ -221,7 +221,7 @@ export function TopBar({
                   setMenuOpen(false);
                   onNavigate('admin');
                 }}
-                className="w-full flex items-center gap-3.5 px-5 py-3 text-left text-slate-700 hover:bg-slate-50 font-medium transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3.5 px-5 py-3 text-left text-slate-700 hover:bg-slate-50 font-bold transition-colors cursor-pointer"
               >
                 <User className="w-[18px] h-[18px] text-slate-500 shrink-0" />
                 <span>Profile</span>
@@ -233,7 +233,7 @@ export function TopBar({
                   setMenuOpen(false);
                   setQuickTourOpen(true);
                 }}
-                className="w-full flex items-center gap-3.5 px-5 py-3 text-left text-slate-700 hover:bg-slate-50 font-medium transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3.5 px-5 py-3 text-left text-slate-700 hover:bg-slate-50 font-bold transition-colors cursor-pointer"
               >
                 <Compass className="w-[18px] h-[18px] text-[#B91C1C] shrink-0" />
                 <span>System Quick Tour</span>
@@ -247,7 +247,7 @@ export function TopBar({
                   setMenuOpen(false);
                   onSignOut();
                 }}
-                className="w-full flex items-center gap-3.5 px-5 py-3 text-left text-slate-700 hover:bg-slate-50 font-medium transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3.5 px-5 py-3 text-left text-slate-700 hover:bg-slate-50 font-bold transition-colors cursor-pointer"
               >
                 <LogOut className="w-[18px] h-[18px] text-slate-500 shrink-0" />
                 <span>Logout</span>

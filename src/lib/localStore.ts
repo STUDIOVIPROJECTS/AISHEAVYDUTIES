@@ -18,6 +18,7 @@ export const LOCAL_WORKSPACE_KEY = 'ais-pos-workspace-v2';
 export const LOCAL_WORKSPACE_SCHEMA_VERSION = 1;
 export const PROFILE_STORAGE_KEY = 'ais-company-profile-v1';
 export const ACTIVE_STAFF_STORAGE_KEY = 'ais-active-staff-id';
+export const ACTIVE_VIEW_STORAGE_KEY = 'ais-active-view-v1';
 
 export const CLEAN_WALKIN_CUSTOMER: Customer = {
   id: 'cust-walkin',
@@ -247,6 +248,34 @@ export function clearLocalWorkspace(
   }
 }
 
+export function loadActiveStaffSession(
+  storage: Pick<Storage, 'getItem'> | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : undefined
+): string | null {
+  if (!storage) return null;
+  try {
+    const val = storage.getItem(ACTIVE_STAFF_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveStaffSession(
+  staffId: string,
+  storage: Pick<Storage, 'setItem'> | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : undefined
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(ACTIVE_STAFF_STORAGE_KEY, staffId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function clearActiveStaffSession(
   storage: Pick<Storage, 'removeItem'> | undefined = typeof window !== 'undefined'
     ? window.localStorage
@@ -255,6 +284,47 @@ export function clearActiveStaffSession(
   if (!storage) return;
   try {
     storage.removeItem(ACTIVE_STAFF_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadActiveViewPreference(
+  storage: Pick<Storage, 'getItem'> | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : undefined
+): string | null {
+  if (!storage) return null;
+  try {
+    const val = storage.getItem(ACTIVE_VIEW_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveViewPreference(
+  view: string,
+  storage: Pick<Storage, 'setItem'> | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : undefined
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(ACTIVE_VIEW_STORAGE_KEY, view);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearActiveViewPreference(
+  storage: Pick<Storage, 'removeItem'> | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : undefined
+): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(ACTIVE_VIEW_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }

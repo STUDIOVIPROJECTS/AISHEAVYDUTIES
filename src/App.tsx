@@ -58,11 +58,16 @@ import {
   CLEAN_ADMIN_STAFF,
   CLEAN_WALKIN_CUSTOMER,
   clearActiveStaffSession,
+  clearActiveViewPreference,
   clearLocalCompanyProfile,
   clearLocalWorkspace,
   DEFAULT_COMPANY_PROFILE,
+  loadActiveStaffSession,
+  loadActiveViewPreference,
   loadLocalCompanyProfile,
   loadLocalWorkspace,
+  saveActiveStaffSession,
+  saveActiveViewPreference,
   saveLocalCompanyProfile,
   saveLocalWorkspace,
 } from './lib/localStore';
@@ -145,6 +150,34 @@ import type {
   TaxMode,
 } from './types/pos';
 
+const VALID_APP_VIEWS: readonly AppView[] = [
+  'dashboard',
+  'pos',
+  'customers',
+  'quotations',
+  'inventory',
+  'expenses',
+  'shift-report',
+  'reports',
+  'services',
+  'staff',
+  'audit',
+  'admin',
+];
+
+function isValidAppView(value: string | null | undefined): value is AppView {
+  return Boolean(value && VALID_APP_VIEWS.includes(value as AppView));
+}
+
+function resolveInitialAppView(): AppView {
+  if (typeof window !== 'undefined') {
+    const fromHash = window.location.hash.replace(/^#/, '').trim();
+    if (isValidAppView(fromHash)) return fromHash;
+  }
+  const saved = loadActiveViewPreference();
+  return isValidAppView(saved) ? saved : 'dashboard';
+}
+
 function PosApp() {
   const {
     user,
@@ -159,15 +192,33 @@ function PosApp() {
   >('idle');
   const [lastCloudError, setLastCloudError] = useState<DatabaseErrorCategory | null>(null);
 
-  const [activeView, setActiveView] = useState<AppView>('dashboard');
+  const [activeView, setActiveView] = useState<AppView>(() => resolveInitialAppView());
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [truncatedCollections, setTruncatedCollections] = useState<string[]>([]);
-  const [activeStaffId, setActiveStaffId] = useState<string | null>(null);
+  const [activeStaffId, setActiveStaffId] = useState<string | null>(() =>
+    loadActiveStaffSession()
+  );
 
-  // Clear any previously persisted login session so reopening the app always starts at the login page
+  // Sync active page view with URL hash & localStorage so browser refresh stays on the current page
   useEffect(() => {
-    clearActiveStaffSession();
+    if (!activeStaffId) return;
+    saveActiveViewPreference(activeView);
+    if (typeof window !== 'undefined' && window.location.hash !== `#${activeView}`) {
+      window.history.replaceState(null, '', `#${activeView}`);
+    }
+  }, [activeView, activeStaffId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleHashChange = () => {
+      const next = window.location.hash.replace(/^#/, '').trim();
+      if (isValidAppView(next)) {
+        setActiveView(next);
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
   // Load durable local workspace once on mount so refreshes never lose records
@@ -245,19 +296,74 @@ function PosApp() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const discountInputRef = useRef<HTMLInputElement | null>(null);
   const clearTimerRef = useRef<number | null>(null);
+  const hasPendingLocalSyncRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+
+  const flushLocalChangesToCloud = useCallback(
+    async (reason: 'reconnect' | 'visibility') => {
+      if (!user || syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      setIsSyncing(true);
+      try {
+        const res = await syncWorkspaceToFirestore(
+          sharedStoreId,
+          latestLocalRef.current.workspace,
+          latestLocalRef.current.companyProfile
+        );
+        hasPendingLocalSyncRef.current = false;
+        if (res.uploadedCount > 0 || res.profileSynced) {
+          notify(
+            res.uploadedCount > 0
+              ? `Auto-synced ${res.uploadedCount} pending record(s) to cloud.`
+              : 'Auto-synced company profile to cloud.',
+            'success'
+          );
+        } else if (reason === 'reconnect') {
+          notify('Back online — cloud sync active.', 'success');
+        }
+      } catch (err) {
+        console.error('Automatic cloud flush failed:', err);
+        hasPendingLocalSyncRef.current = true;
+        if (reason === 'reconnect') {
+          notify('Back online — pending sync will retry shortly.', 'warning');
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        setIsSyncing(false);
+      }
+    },
+    [user, sharedStoreId, notify]
+  );
 
   const handleOnline = useCallback(() => {
-    notify('Back online — cloud sync active.', 'success');
-  }, [notify]);
+    if (user) {
+      void flushLocalChangesToCloud('reconnect');
+    } else {
+      notify('Back online — connect Google Sync once to upload local records.', 'info');
+    }
+  }, [user, flushLocalChangesToCloud, notify]);
 
   const handleOffline = useCallback(() => {
-    notify('Offline mode — sales save locally until reconnected.', 'warning');
+    hasPendingLocalSyncRef.current = true;
+    notify('Offline mode — sales save locally and will auto-sync on reconnect.', 'warning');
   }, [notify]);
 
   const isOnline = useNetworkStatus(handleOnline, handleOffline);
   void isOnline;
   void cloudSyncStatus;
   void lastCloudError;
+
+  // Flush any queued offline mutations when tab returns to foreground
+  useEffect(() => {
+    if (typeof document === 'undefined' || !user) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && hasPendingLocalSyncRef.current) {
+        void flushLocalChangesToCloud('visibility');
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [user, flushLocalChangesToCloud]);
 
   // Startup Firestore connectivity probe
   useEffect(() => {
@@ -352,11 +458,15 @@ function PosApp() {
 
   const runCloudWrite = useCallback(
     async (label: string, fn: () => Promise<unknown>): Promise<boolean> => {
-      if (!user) return false;
+      if (!user) {
+        hasPendingLocalSyncRef.current = true;
+        return false;
+      }
       try {
         await fn();
         return true;
       } catch (err) {
+        hasPendingLocalSyncRef.current = true;
         const category = classifyDatabaseError(err);
         console.error(`Firestore write failed (${label}):`, category, err);
         if (category === 'permission-denied') {
@@ -1398,6 +1508,7 @@ function PosApp() {
     needsHashUpgrade?: boolean
   ) => {
     setActiveStaffId(member.id);
+    saveActiveStaffSession(member.id);
     const lastActiveIso = new Date().toISOString();
     setStaff((prev) =>
       prev.map((m) =>
@@ -1432,12 +1543,25 @@ function PosApp() {
     }
 
     setActiveView('dashboard');
+    saveActiveViewPreference('dashboard');
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', '#dashboard');
+    }
     notify(`Signed in as ${member.fullName} (${member.role}).`, 'success');
+
+    // Automatically pair Google Cloud Sync on first login if this browser is not yet connected
+    if (authReady && !user && isOnline) {
+      void handleConnectCloudSync({ silentOnCancel: true });
+    }
   };
 
   const handleSignOut = () => {
     setActiveStaffId(null);
     clearActiveStaffSession();
+    clearActiveViewPreference();
+    if (typeof window !== 'undefined' && window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     notify('Terminal locked. Select a staff account to sign in.', 'info');
   };
 
@@ -1458,7 +1582,7 @@ function PosApp() {
     return DEFAULT_COMPANY_PROFILE;
   };
 
-  const handleConnectCloudSync = async () => {
+  const handleConnectCloudSync = async (options?: { silentOnCancel?: boolean }) => {
     try {
       const signedInUser = await signInWithGoogle();
       notify(`Cloud sync connected as ${signedInUser.email ?? 'admin'}.`, 'success');
@@ -1477,10 +1601,12 @@ function PosApp() {
         );
       } else if (code === 'auth/popup-blocked') {
         notify(
-          'Sign-in popup was blocked by the browser. Allow popups for this site and click Connect Sync again.',
+          options?.silentOnCancel
+            ? 'Popup blocked — click Connect Sync in the top bar once to enable automatic cloud sync on this device.'
+            : 'Sign-in popup was blocked by the browser. Allow popups for this site and click Connect Sync again.',
           'warning'
         );
-      } else if (code !== 'auth/popup-closed-by-user') {
+      } else if (code !== 'auth/popup-closed-by-user' && !options?.silentOnCancel) {
         notify('Cloud sign-in was cancelled or unavailable.', 'warning');
       }
     }
@@ -1698,9 +1824,6 @@ function PosApp() {
         <StaffLoginPage
           branchName={settings.branchName}
           staff={staff}
-          cloudConnected={Boolean(user)}
-          cloudUserEmail={user?.email ?? null}
-          onConnectCloudSync={() => void handleConnectCloudSync()}
           onLoginSuccess={handleStaffLogin}
           onNotify={notify}
         />
@@ -1961,7 +2084,7 @@ function PosApp() {
               key={item.id}
               type="button"
               onClick={() => setActiveView(item.id)}
-              className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+              className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
                 active ? 'text-red-700' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
@@ -1973,7 +2096,7 @@ function PosApp() {
         <button
           type="button"
           onClick={() => setMobileNavOpen(true)}
-          className="h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
+          className="h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
           aria-label="Open all modules menu"
         >
           <Menu className="w-4.5 h-4.5 text-slate-500" />

@@ -92,7 +92,7 @@ export function ErpSidebar({
         return (
         <div key={group.heading} className="space-y-0.5">
           {(!collapsed || forceExpanded) && (
-            <div className="px-2.5 pt-1 pb-1 text-[10px] font-semibold tracking-wider uppercase text-slate-400 whitespace-nowrap">
+            <div className="px-2.5 pt-1 pb-1 text-[10px] font-bold tracking-wider uppercase text-slate-400 whitespace-nowrap">
               {group.heading}
             </div>
           )}
@@ -116,7 +116,7 @@ export function ErpSidebar({
                 type="button"
                 onClick={() => handleSelect(item.id)}
                 title={collapsed && !forceExpanded ? item.label : undefined}
-                className={`w-full flex items-center gap-2.5 px-2.5 rounded text-xs font-medium transition-colors cursor-pointer ${
+                className={`w-full flex items-center gap-2.5 px-2.5 rounded text-xs font-bold transition-colors cursor-pointer ${
                   forceExpanded ? 'min-h-[44px] py-2.5 text-[13px]' : 'py-2'
                 } ${
                   isActive
@@ -160,7 +160,7 @@ export function ErpSidebar({
           <button
             type="button"
             onClick={onToggleCollapse}
-            className={`w-full flex items-center gap-2 px-2.5 py-2 rounded text-xs text-slate-500 hover:text-slate-900 hover:bg-gray-100 transition-colors cursor-pointer ${
+            className={`w-full flex items-center gap-2 px-2.5 py-2 rounded text-xs font-bold text-slate-500 hover:text-slate-900 hover:bg-gray-100 transition-colors cursor-pointer ${
               collapsed ? 'justify-center px-0' : ''
             }`}
             title={collapsed ? 'Expand ERP rail' : 'Collapse ERP rail'}

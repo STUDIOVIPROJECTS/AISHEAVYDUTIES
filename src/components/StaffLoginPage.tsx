@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Cloud, CloudOff, Eye, EyeOff, Lock, LockOpen, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, LockOpen, User } from 'lucide-react';
 import {
   checkPinLockout,
   recordPinFailure,
@@ -12,9 +12,6 @@ import type { NotifyFn } from './ToastContainer';
 interface StaffLoginPageProps {
   branchName: string;
   staff: StaffMember[];
-  cloudConnected?: boolean;
-  cloudUserEmail?: string | null;
-  onConnectCloudSync?: () => void;
   onLoginSuccess: (
     member: StaffMember,
     verifiedPin?: string,
@@ -26,9 +23,6 @@ interface StaffLoginPageProps {
 export function StaffLoginPage({
   branchName: _branchName,
   staff,
-  cloudConnected = false,
-  cloudUserEmail = null,
-  onConnectCloudSync,
   onLoginSuccess,
   onNotify,
 }: StaffLoginPageProps) {
@@ -243,28 +237,6 @@ export function StaffLoginPage({
         >
           {isVerifying ? 'VERIFYING...' : 'LOGIN'}
         </button>
-
-        {onConnectCloudSync && (
-          <div className="mt-5 flex justify-center">
-            {cloudConnected ? (
-              <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 text-white/95 text-[11px] font-medium">
-                <Cloud className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate max-w-[260px]">
-                  Cloud Sync Active{cloudUserEmail ? ` · ${cloudUserEmail}` : ''}
-                </span>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={onConnectCloudSync}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/20 hover:bg-black/30 text-white/90 text-[11px] font-medium transition cursor-pointer"
-              >
-                <CloudOff className="w-3.5 h-3.5 shrink-0" />
-                <span>Connect Google Cloud Sync</span>
-              </button>
-            )}
-          </div>
-        )}
       </form>
     </div>
   );
